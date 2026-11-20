@@ -61,7 +61,7 @@
     if (!listening) return;
     // Up to the first 4 bytes is usually enough to tell a press from a release.
     const prefix = r.hex.split(" ").slice(0, 4).join(" ");
-    const t = { vid: listening.vid, pid: listening.pid, usagePage: listening.usagePage, prefix };
+    const t = { vid: listening.vid, pid: listening.pid, usagePage: listening.usagePage, usage: listening.usage, prefix };
     await api.setDeckTrigger(t);
     app.store!.settings.deckTrigger = t;
   }
@@ -174,8 +174,8 @@
       <button type="button" class="btn quiet danger" onclick={clearTrigger}>Remove trigger</button>
     {:else}
       <p class="muted">
-        None yet. Listen to the vendor interface, press the Stream Deck button, and choose “Open deck on this” on the
-        report it sends.
+        Built in: the deck opens on the Stream Deck button's own signal from the receiver. To use a different button,
+        listen to an interface, press it, and choose “Open deck on this” on the report it sends.
       </p>
     {/if}
   </div>

@@ -158,6 +158,7 @@ pub fn watch_trigger(
                         d.vendor_id() == trigger.vid
                             && d.product_id() == trigger.pid
                             && d.usage_page() == trigger.usage_page
+                            && trigger.usage.is_none_or(|u| d.usage() == u)
                     })
                     .and_then(|d| d.open_device(&api).ok());
                 opened

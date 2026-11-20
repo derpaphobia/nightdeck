@@ -17,7 +17,7 @@ class AppModel {
   device = $state<DeviceInfo | null>(null);
   configPath = $state("");
   tab = $state<Tab>(TABS.includes(location.hash.slice(1) as Tab) ? (location.hash.slice(1) as Tab) : "performance");
-  selectedButton = $state("side1");
+  selectedButton = $state("forward");
   save = $state<SaveState>({ kind: "idle" });
 
   /** The profile being edited is always the active one. */
@@ -44,6 +44,11 @@ class AppModel {
       if (this.save.kind === "saving") await this.flush();
       this.store.activeProfile = id;
     });
+    on("store-changed", async () => {
+      // The backend copied the mouse's own settings in; show them.
+      const snap = await api.snapshot();
+      this.store = snap.store;
+    });
     on<string>("action-error", (message) => {
       this.save = { kind: "error", message };
     });
@@ -56,7 +61,8 @@ class AppModel {
   touch() {
     this.save = { kind: "saving" };
     clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => this.flush(), 350);
+    // Every save is written to the mouse's memory, so wait until adjusting stops.
+    this.#timer = setTimeout(() => this.flush(), 700);
   }
 
   async flush() {

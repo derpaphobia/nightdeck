@@ -81,14 +81,14 @@ export function defaultProfile(id: string, name: string): Profile {
     name,
     performance: {
       dpiStages: [
-        { dpi: 800, color: "#ff5b4f", enabled: true },
-        { dpi: 1600, color: "#ffffff", enabled: true },
-        { dpi: 3200, color: "#3fa7ff", enabled: true },
-        { dpi: 6400, color: "#ffc23d", enabled: true },
-        { dpi: 12800, color: "#9b7bff", enabled: true },
+        { dpi: 400, color: "#ff0000", enabled: true },
+        { dpi: 800, color: "#ff7f00", enabled: true },
+        { dpi: 1200, color: "#ffff00", enabled: true },
+        { dpi: 1600, color: "#00ff00", enabled: true },
+        { dpi: 3200, color: "#0000ff", enabled: true },
       ],
       activeStage: 1,
-      sniperDpi: 400,
+      sniperDpi: 200,
       pollingHz: 1000,
       liftOff: "low",
       angleSnap: false,
@@ -109,6 +109,10 @@ let mockStore: Store = (() => {
       s.profiles.forEach((p) => (p.apps ??= []));
       s.settings.autoSwitch ??= true;
       s.settings.fallbackProfile ??= null;
+      s.settings.mouseImported ??= false;
+      s.profiles.forEach((p) => {
+        if ((p.lighting.effect as string) === "breathing") p.lighting.effect = "colorPulse";
+      });
       return s;
     }
   } catch {
@@ -123,6 +127,7 @@ let mockStore: Store = (() => {
       forceMock: false,
       autoSwitch: true,
       fallbackProfile: null,
+      mouseImported: false,
     },
     activeProfile: "default",
     profiles: [defaultProfile("default", "Everyday")],
@@ -206,9 +211,9 @@ async function mock(cmd: string, a: Record<string, unknown>): Promise<unknown> {
       return mockDevice;
     case "lab_scan":
       return [
-        { path: "/dev/hidraw3", vid: 0x1b1c, pid: 0x1bf8, product: "NIGHTSWORD V2 WIRELESS SD", usagePage: 0x0001, usage: 0x02, interfaceNumber: 0 },
-        { path: "/dev/hidraw4", vid: 0x1b1c, pid: 0x1bf8, product: "NIGHTSWORD V2 WIRELESS SD", usagePage: 0xff42, usage: 0x01, interfaceNumber: 1 },
-        { path: "/dev/hidraw5", vid: 0x1b1c, pid: 0x1bf8, product: "NIGHTSWORD V2 WIRELESS SD", usagePage: 0x000c, usage: 0x01, interfaceNumber: 2 },
+        { path: "/dev/hidraw3", vid: 0x1b1c, pid: 0x2b1b, product: "CORSAIR SLIPSTREAM v2 WIRELESS USB Receiver", usagePage: 0x0001, usage: 0x02, interfaceNumber: 0 },
+        { path: "/dev/hidraw4", vid: 0x1b1c, pid: 0x2b1b, product: "CORSAIR SLIPSTREAM v2 WIRELESS USB Receiver", usagePage: 0xff42, usage: 0x01, interfaceNumber: 1 },
+        { path: "/dev/hidraw5", vid: 0x1b1c, pid: 0x2b1b, product: "CORSAIR SLIPSTREAM v2 WIRELESS USB Receiver", usagePage: 0xff42, usage: 0x02, interfaceNumber: 2 },
       ] satisfies HidInterface[];
     case "lab_listen":
       clearInterval(listenTimer);
@@ -217,7 +222,7 @@ async function mock(cmd: string, a: Record<string, unknown>): Promise<unknown> {
         const r: HidReport = {
           ms: Date.now(),
           path: a.path as string,
-          hex: press ? "03 01 00 0b 00 00 00 00" : "03 00 00 00 00 00 00 00",
+          hex: press ? "01 00 00 02 00 04 00 00" : "01 00 00 02 00 00 00 00",
         };
         emit("lab-report", r);
       }, 1400);

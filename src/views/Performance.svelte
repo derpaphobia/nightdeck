@@ -4,6 +4,7 @@
   import type { LiftOff } from "../lib/types";
 
   const perf = $derived(app.profile!.performance);
+  const real = $derived(app.device?.connection !== "simulated");
 
   const MIN = 100;
   const MAX = 33000;
@@ -141,6 +142,9 @@
             app.touch();
           }}
         />
+        {#if real}
+          <p class="hint" style="margin-top: 8px">Saved in Nightdeck. Sending it to the mouse needs one more capture.</p>
+        {/if}
         {#if perf.pollingHz >= 4000}
           <p class="hint" style="margin-top: 8px">
             High polling costs battery. Corsair rates 8k at about 47 hours with lighting off and about 25 with it on.
@@ -151,6 +155,7 @@
 
     <div class="field">
       <span class="label">Lift-off distance<span class="sub">How high before tracking stops</span></span>
+      <div>
       <Segmented
         label="Lift-off distance"
         options={[
@@ -164,6 +169,10 @@
           app.touch();
         }}
       />
+        {#if real}
+          <p class="hint" style="margin-top: 8px">Saved in Nightdeck. Sending it to the mouse is waiting on which setting is which.</p>
+        {/if}
+      </div>
     </div>
 
     <div class="field">

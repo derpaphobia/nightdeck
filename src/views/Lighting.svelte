@@ -5,18 +5,22 @@
 
   const light = $derived(app.profile!.lighting);
 
+  // The mouse's built-in effects, named as in Corsair Web Hub.
   const EFFECTS: { value: Effect; label: string }[] = [
-    { value: "static", label: "Solid" },
-    { value: "breathing", label: "Breathing" },
-    { value: "colorShift", label: "Colour shift" },
+    { value: "static", label: "Static" },
     { value: "rainbow", label: "Rainbow" },
+    { value: "colorShift", label: "Color shift" },
+    { value: "colorPulse", label: "Color pulse" },
+    { value: "watercolor", label: "Watercolor" },
+    { value: "horizon", label: "Horizon" },
     { value: "off", label: "Off" },
   ];
 
   const PRESETS = ["#3fa7ff", "#5ce1e6", "#59e08a", "#ffc23d", "#ff8a3d", "#ff5b4f", "#ff5bc8", "#9b7bff", "#ffffff"];
 
-  const needsColor = $derived(light.effect === "static" || light.effect === "breathing" || light.effect === "colorShift");
-  const needsSpeed = $derived(light.effect !== "static" && light.effect !== "off");
+  const needsColor = $derived(light.effect === "static" || light.effect === "watercolor");
+  // Speed isn't decoded yet; the mouse uses Web Hub's default speed for now.
+  const needsSpeed = false;
 </script>
 
 <section>
@@ -40,7 +44,7 @@
 
   {#if needsColor}
     <div class="field">
-      <span class="label">{light.effect === "colorShift" ? "First colour" : "Colour"}</span>
+      <span class="label">Colour</span>
       <div class="row">
         {#each PRESETS as c}
           <button
@@ -70,22 +74,7 @@
     </div>
   {/if}
 
-  {#if light.effect === "colorShift"}
-    <div class="field">
-      <span class="label">Second colour</span>
-      <label class="custom">
-        <input
-          type="color"
-          value={light.color2}
-          oninput={(e) => {
-            light.color2 = e.currentTarget.value;
-            app.touch();
-          }}
-        />
-        <span>{light.color2.toUpperCase()}</span>
-      </label>
-    </div>
-  {/if}
+
 
   {#if light.effect !== "off"}
     <div class="field">

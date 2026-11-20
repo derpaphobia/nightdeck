@@ -7,19 +7,18 @@ export interface ButtonDef {
   locked?: boolean;
 }
 
-// Provisional layout from the spec sheet (11 buttons). Confirm against the
-// real mouse and capture 15 in the capture guide.
+// The Nightsword v2's 11 buttons, as found in the USB captures.
 export const BUTTONS: ButtonDef[] = [
   { id: "left", name: "Left click", locked: true },
   { id: "right", name: "Right click" },
   { id: "middle", name: "Wheel click" },
   { id: "tiltLeft", name: "Wheel tilt left" },
   { id: "tiltRight", name: "Wheel tilt right" },
-  { id: "dpi", name: "DPI button" },
-  { id: "side1", name: "Side, front" },
-  { id: "side2", name: "Side, second" },
-  { id: "side3", name: "Side, third" },
-  { id: "side4", name: "Side, back" },
+  { id: "profile", name: "Profile button" },
+  { id: "dpiUp", name: "DPI up" },
+  { id: "dpiDown", name: "DPI down" },
+  { id: "forward", name: "Side, front" },
+  { id: "back", name: "Side, back" },
   { id: "streamDeck", name: "Stream Deck button" },
 ];
 
@@ -29,11 +28,11 @@ export const FACTORY: Record<string, string> = {
   middle: "Middle click",
   tiltLeft: "Scroll left",
   tiltRight: "Scroll right",
-  dpi: "Next DPI stage",
-  side1: "Forward",
-  side2: "Back",
-  side3: "Sniper",
-  side4: "Unassigned",
+  profile: "Next profile",
+  dpiUp: "DPI up",
+  dpiDown: "DPI down",
+  forward: "Forward",
+  back: "Back",
   streamDeck: "Open deck",
 };
 

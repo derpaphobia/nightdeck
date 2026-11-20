@@ -40,14 +40,15 @@ impl Default for Performance {
         let stage = |dpi, color: &str| DpiStage { dpi, color: color.into(), enabled: true };
         Self {
             dpi_stages: vec![
-                stage(800, "#ff5b4f"),
-                stage(1600, "#ffffff"),
-                stage(3200, "#3fa7ff"),
-                stage(6400, "#ffc23d"),
-                stage(12800, "#9b7bff"),
+                // The mouse's factory settings.
+                stage(400, "#ff0000"),
+                stage(800, "#ff7f00"),
+                stage(1200, "#ffff00"),
+                stage(1600, "#00ff00"),
+                stage(3200, "#0000ff"),
             ],
             active_stage: 1,
-            sniper_dpi: 400,
+            sniper_dpi: 200,
             polling_hz: 1000,
             lift_off: LiftOff::Low,
             angle_snap: false,
@@ -61,9 +62,12 @@ impl Default for Performance {
 #[serde(rename_all = "camelCase")]
 pub enum Effect {
     Static,
-    Breathing,
-    ColorShift,
     Rainbow,
+    ColorShift,
+    #[serde(alias = "breathing")]
+    ColorPulse,
+    Watercolor,
+    Horizon,
     Off,
 }
 
@@ -217,6 +221,9 @@ pub struct ReportTrigger {
     pub vid: u16,
     pub pid: u16,
     pub usage_page: u16,
+    /// Needed when several interfaces share a usage page, like 0xFF42 on the receiver.
+    #[serde(default)]
+    pub usage: Option<u16>,
     /// Hex bytes the report must start with, e.g. "03 01 7f".
     pub prefix: String,
 }
@@ -234,6 +241,8 @@ pub struct Settings {
     pub auto_switch: bool,
     /// Profile to go back to when no linked app is in front. None = first profile.
     pub fallback_profile: Option<String>,
+    /// Set once the mouse's own settings have been copied into the active profile.
+    pub mouse_imported: bool,
 }
 
 impl Default for Settings {
@@ -246,6 +255,7 @@ impl Default for Settings {
             force_mock: false,
             auto_switch: true,
             fallback_profile: None,
+            mouse_imported: false,
         }
     }
 }

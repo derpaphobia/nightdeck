@@ -37,7 +37,7 @@ export interface Performance {
   angleSnap: boolean;
 }
 
-export type Effect = "static" | "breathing" | "colorShift" | "rainbow" | "off";
+export type Effect = "static" | "rainbow" | "colorShift" | "colorPulse" | "watercolor" | "horizon" | "off";
 
 export interface Lighting {
   effect: Effect;
@@ -91,6 +91,7 @@ export interface ReportTrigger {
   vid: number;
   pid: number;
   usagePage: number;
+  usage?: number | null;
   prefix: string;
 }
 
@@ -103,6 +104,7 @@ export interface Settings {
   autoSwitch: boolean;
   /** Profile used when no linked app is in front. null = the first profile. */
   fallbackProfile: string | null;
+  mouseImported: boolean;
 }
 
 export interface Store {

@@ -63,13 +63,46 @@ fn apply_profile(state: &AppState, p: &Profile) -> ApplyReport {
     }
 }
 
+/// The first time a real mouse shows up, copy its current settings (from
+/// Web Hub or the factory) into the active profile instead of overwriting them.
+fn import_from_mouse(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if state.store.lock().settings.mouse_imported {
+        return;
+    }
+    let mut profile = state.store.lock().active().clone();
+    if !state.device.lock().import(&mut profile) {
+        return;
+    }
+    let mut store = state.store.lock();
+    if let Some(slot) = store.profiles.iter_mut().find(|p| p.id == profile.id) {
+        *slot = profile;
+    }
+    store.settings.mouse_imported = true;
+    let _ = save(&state, &store);
+    drop(store);
+    let _ = app.emit("store-changed", ());
+}
+
+/// The Stream Deck button's own event on the receiver. Used unless a
+/// different trigger was recorded in the Lab.
+fn builtin_trigger() -> ReportTrigger {
+    ReportTrigger {
+        vid: device::CORSAIR_VID,
+        pid: device::corsair::RECEIVER_PID,
+        usage_page: device::corsair::VENDOR_PAGE,
+        usage: Some(device::corsair::EVENT_USAGE),
+        prefix: "01 00 00 02 00 04".into(),
+    }
+}
+
 fn save(state: &AppState, store: &Store) -> Res<()> {
     store.save(&state.store_path).map_err(|e| format!("Couldn't save settings: {e}"))
 }
 
 // ---------- Commands: profiles & device ----------
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_snapshot(state: State<AppState>) -> Snapshot {
     Snapshot {
         store: state.store.lock().clone(),
@@ -78,7 +111,7 @@ fn get_snapshot(state: State<AppState>) -> Snapshot {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn save_profile(state: State<AppState>, profile: Profile) -> Res<ApplyReport> {
     let mut store = state.store.lock();
     let Some(slot) = store.profiles.iter_mut().find(|p| p.id == profile.id) else {
@@ -145,7 +178,7 @@ fn activate(app: &AppHandle, id: &str) -> Res<ApplyReport> {
     Ok(report)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_active_profile(app: AppHandle, state: State<AppState>, id: String) -> Res<ApplyReport> {
     // A manual choice sticks until a linked app comes to the front.
     *state.auto_active.lock() = false;
@@ -245,7 +278,7 @@ fn spawn_app_watcher(app: AppHandle) {
     });
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> Res<()> {
     let old = state.store.lock().settings.clone();
     register_deck_shortcut(&app, &settings.deck_shortcut)?;
@@ -262,8 +295,8 @@ fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> 
 }
 
 /// Re-checks what's plugged in. Called by the UI every few seconds.
-#[tauri::command]
-fn refresh_device(state: State<AppState>) -> DeviceInfo {
+#[tauri::command(async)]
+fn refresh_device(app: AppHandle, state: State<AppState>) -> DeviceInfo {
     let force_mock = state.store.lock().settings.force_mock;
     let mut dev = state.device.lock();
     let current = dev.info();
@@ -277,7 +310,16 @@ fn refresh_device(state: State<AppState>) -> DeviceInfo {
         let found = device::detect(&api, force_mock);
         *dev = found;
     }
-    dev.info()
+    let info = dev.info();
+    drop(api);
+    drop(dev);
+    if current.connection == Connection::Simulated && info.connection != Connection::Simulated {
+        // A real mouse just appeared.
+        import_from_mouse(&app);
+        let profile = state.store.lock().active().clone();
+        apply_profile(&state, &profile);
+    }
+    info
 }
 
 // ---------- Commands: actions & deck ----------
@@ -367,7 +409,17 @@ fn set_deck_trigger(app: AppHandle, state: State<AppState>, trigger: Option<Repo
 
 // ---------- Deck window ----------
 
+static LAST_TOGGLE: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
 fn toggle_deck(app: &AppHandle) {
+    // The button event and a keyboard shortcut can arrive together; only act once.
+    {
+        let mut last = LAST_TOGGLE.lock();
+        if last.is_some_and(|t| t.elapsed() < Duration::from_millis(300)) {
+            return;
+        }
+        *last = Some(std::time::Instant::now());
+    }
     let Some(win) = app.get_webview_window("deck") else { return };
     if win.is_visible().unwrap_or(false) {
         let _ = win.hide();
@@ -411,13 +463,12 @@ fn restart_trigger(app: &AppHandle, trigger: Option<ReportTrigger>) {
     let state = app.state::<AppState>();
     let mut slot = state.trigger.lock();
     slot.take();
-    if let Some(t) = trigger {
-        let handle = app.clone();
-        *slot = Some(lab::watch_trigger(state.api.clone(), t, move || {
-            let h = handle.clone();
-            let _ = handle.run_on_main_thread(move || deck_button_pressed(&h));
-        }));
-    }
+    let t = trigger.unwrap_or_else(builtin_trigger);
+    let handle = app.clone();
+    *slot = Some(lab::watch_trigger(state.api.clone(), t, move || {
+        let h = handle.clone();
+        let _ = handle.run_on_main_thread(move || deck_button_pressed(&h));
+    }));
 }
 
 /// The Stream Deck button was pressed. What it does depends on the active
@@ -482,7 +533,6 @@ pub fn run() {
             let api = HidApi::new()?;
             let device = device::detect(&api, store.settings.force_mock);
             let settings = store.settings.clone();
-            let active = store.active().clone();
 
             app.manage(AppState {
                 store: Mutex::new(store),
@@ -501,6 +551,8 @@ pub fn run() {
             }
             restart_trigger(&handle, settings.deck_trigger);
             spawn_app_watcher(handle.clone());
+            import_from_mouse(&handle);
+            let active = app.state::<AppState>().store.lock().active().clone();
             apply_profile(&app.state::<AppState>(), &active);
 
             // Tray

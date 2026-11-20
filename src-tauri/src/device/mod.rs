@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-use crate::profiles::{Binding, Lighting, Performance};
+use crate::profiles::{Binding, Lighting, Performance, Profile};
 
 pub const CORSAIR_VID: u16 = 0x1b1c;
 
@@ -18,6 +18,7 @@ pub const CORSAIR_VID: u16 = 0x1b1c;
 pub enum Connection {
     Simulated,
     Receiver,
+    #[allow(dead_code)] // wired mode isn't decoded yet
     Cable,
     #[allow(dead_code)] // wired up once the Bluetooth PID is known
     Bluetooth,
@@ -49,6 +50,11 @@ pub enum DeviceError {
     ProtocolPending,
     #[error("USB error: {0}")]
     Hid(#[from] hidapi::HidError),
+    #[error("{0}")]
+    Protocol(String),
+    /// Most of it was sent; the named part still waits on the protocol.
+    #[error("sent, except the {0}, which isn't decoded yet")]
+    PartlyPending(String),
 }
 
 /// Result of pushing one group of settings to the mouse.
@@ -65,6 +71,7 @@ impl From<Result<(), DeviceError>> for SendStatus {
         match r {
             Ok(()) => SendStatus::Sent,
             Err(DeviceError::ProtocolPending) => SendStatus::Pending,
+            Err(DeviceError::PartlyPending(_)) => SendStatus::Pending,
             Err(e) => SendStatus::Failed { message: e.to_string() },
         }
     }
@@ -75,6 +82,10 @@ pub trait Backend: Send {
     fn apply_performance(&mut self, p: &Performance) -> Result<(), DeviceError>;
     fn apply_lighting(&mut self, l: &Lighting) -> Result<(), DeviceError>;
     fn apply_buttons(&mut self, b: &BTreeMap<String, Binding>) -> Result<(), DeviceError>;
+    /// Copies the mouse's current settings into `p`. Returns false if it can't.
+    fn import(&mut self, _p: &mut Profile) -> bool {
+        false
+    }
 }
 
 /// Picks the real mouse if one is plugged in, otherwise the simulated one.

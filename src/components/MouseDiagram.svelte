@@ -28,11 +28,11 @@
     { id: "middle", rect: [121, 50, 18, 52, 9] },
     { id: "tiltLeft", d: "M114 66 L104 76 L114 86 Z" },
     { id: "tiltRight", d: "M146 66 L156 76 L146 86 Z" },
-    { id: "dpi", rect: [122, 112, 16, 24, 5] },
-    { id: "side1", rect: [44, 158, 13, 24, 5] },
-    { id: "side2", rect: [44, 186, 13, 24, 5] },
-    { id: "side3", rect: [40, 214, 13, 18, 5] },
-    { id: "side4", rect: [70, 214, 13, 18, 5] },
+    { id: "profile", rect: [122, 112, 16, 24, 5] },
+    { id: "dpiUp", rect: [97, 58, 13, 20, 5] },
+    { id: "dpiDown", rect: [97, 82, 13, 20, 5] },
+    { id: "forward", rect: [44, 168, 13, 28, 5] },
+    { id: "back", rect: [44, 200, 13, 28, 5] },
     { id: "streamDeck", circle: [48, 268, 12] },
   ];
 
@@ -44,9 +44,9 @@
 <svg
   viewBox="0 0 240 390"
   class="mouse"
-  class:breathing={lighting.effect === "breathing"}
-  class:rainbow={lighting.effect === "rainbow"}
-  class:shift={lighting.effect === "colorShift"}
+  class:breathing={lighting.effect === "colorPulse"}
+  class:rainbow={lighting.effect === "rainbow" || lighting.effect === "horizon" || lighting.effect === "colorShift"}
+  class:shift={lighting.effect === "watercolor"}
   style:--glow={lighting.color}
   style:--glow2={lighting.color2}
   style:--dur={duration}
@@ -93,7 +93,7 @@
         rx={s.rect[4]}
         class="spot key"
         class:sel={isSel}
-        class:dpi={s.id === "dpi"}
+        class:dpi={s.id === "profile"}
         style:--dpi={dpiColor}
         role="button"
         tabindex={onselect ? 0 : -1}
