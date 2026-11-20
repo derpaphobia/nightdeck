@@ -1,0 +1,5 @@
+# Lets Nightdeck talk to Corsair HID devices without root.
+# Installed by the .deb/.rpm; for the AppImage copy it to /etc/udev/rules.d/ and run:
+#   sudo udevadm control --reload-rules && sudo udevadm trigger
+KERNEL=="hidraw*", ATTRS{idVendor}=="1b1c", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1b1c", TAG+="uaccess"

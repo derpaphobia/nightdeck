@@ -1,0 +1,322 @@
+@import "@fontsource-variable/familjen-grotesk";
+
+:root {
+  /* Base palette: cool basalt greys. The accent is set at runtime from the
+     mouse's lighting colour (see accentFrom in lib/mouse.ts). */
+  --basalt: #1e2229;
+  --slate: #262b33;
+  --slate-hi: #2e343e;
+  --seam: #3a414d;
+  --frost: #e8ebef;
+  --fog: #98a1ae;
+  --dim: #6b7481;
+  --danger: #ff7a6b;
+  --accent: hsl(207 100% 62%);
+  --on-accent: #15181d;
+
+  --font: "Familjen Grotesk Variable", "Segoe UI Variable", "Segoe UI", Cantarell, system-ui, sans-serif;
+  --t-sm: 0.8125rem;
+  --t-md: 0.9375rem;
+  --t-lg: 1.125rem;
+  --t-xl: 1.5rem;
+  --t-xxl: 2.5rem;
+
+  --r-control: 8px;
+  --r-key: 14px;
+
+  color-scheme: dark;
+  font-family: var(--font);
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--frost);
+  background: var(--basalt);
+  font-feature-settings: "tnum" 1;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  font-size: var(--t-md);
+  user-select: none;
+}
+
+input,
+textarea,
+select,
+button {
+  font: inherit;
+  color: inherit;
+}
+
+input[type="text"],
+input[type="number"],
+input[type="password"],
+input:not([type]),
+textarea,
+select {
+  background: var(--basalt);
+  border: 1px solid var(--seam);
+  border-radius: var(--r-control);
+  padding: 7px 10px;
+  min-width: 0;
+  user-select: text;
+}
+
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 25%, transparent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+}
+
+h2 {
+  font-size: var(--t-xl);
+}
+
+h3 {
+  font-size: var(--t-lg);
+}
+
+p {
+  margin: 0;
+}
+
+.muted {
+  color: var(--fog);
+}
+
+.hint {
+  color: var(--fog);
+  font-size: var(--t-sm);
+  max-width: 60ch;
+}
+
+/* ---------- Buttons ---------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--seam);
+  background: var(--slate-hi);
+  border-radius: var(--r-control);
+  padding: 7px 14px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn:hover {
+  border-color: var(--fog);
+}
+
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.btn.quiet {
+  background: transparent;
+  border-color: transparent;
+  color: var(--fog);
+}
+
+.btn.quiet:hover {
+  color: var(--frost);
+}
+
+.btn.danger {
+  color: var(--danger);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ---------- Segmented control ---------- */
+
+.seg {
+  display: inline-flex;
+  background: var(--basalt);
+  border: 1px solid var(--seam);
+  border-radius: var(--r-control);
+  padding: 3px;
+  gap: 2px;
+  flex-wrap: wrap;
+  justify-self: start;
+}
+
+.seg button {
+  border: 0;
+  background: transparent;
+  padding: 5px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--fog);
+}
+
+.seg button:hover {
+  color: var(--frost);
+}
+
+.seg button[aria-pressed="true"] {
+  background: var(--slate-hi);
+  color: var(--frost);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+/* ---------- Switch ---------- */
+
+.switch {
+  appearance: none;
+  width: 38px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--seam);
+  position: relative;
+  cursor: pointer;
+  flex: none;
+  margin: 0;
+  transition: background 120ms;
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--frost);
+  transition: transform 120ms;
+}
+
+.switch:checked {
+  background: var(--accent);
+}
+
+.switch:checked::after {
+  transform: translateX(16px);
+  background: var(--on-accent);
+}
+
+/* ---------- Range ---------- */
+
+input[type="range"] {
+  appearance: none;
+  background: transparent;
+  height: 22px;
+  margin: 0;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--accent) var(--fill, 50%), var(--seam) var(--fill, 50%));
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: var(--frost);
+  border: 3px solid var(--basalt);
+  box-shadow: 0 0 0 1px var(--seam);
+}
+
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--seam);
+}
+
+input[type="range"]::-moz-range-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--frost);
+  border: 3px solid var(--basalt);
+}
+
+/* ---------- Form rows ---------- */
+
+.field {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 0;
+  border-top: 1px solid var(--seam);
+}
+
+.field > label,
+.field > .label {
+  color: var(--frost);
+}
+
+.field .sub {
+  display: block;
+  color: var(--fog);
+  font-size: var(--t-sm);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+kbd {
+  font: inherit;
+  font-size: var(--t-sm);
+  background: var(--slate-hi);
+  border: 1px solid var(--seam);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  padding: 1px 7px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

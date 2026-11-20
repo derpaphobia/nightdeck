@@ -1,0 +1,159 @@
+// Mirrors the Rust types in src-tauri/src. Keep the two in step.
+
+export type MediaKey = "playPause" | "next" | "previous" | "volumeUp" | "volumeDown" | "mute";
+
+export type ObsOp =
+  | { op: "setScene"; scene: string }
+  | { op: "toggleRecord" }
+  | { op: "toggleStream" }
+  | { op: "toggleMute"; input: string };
+
+export type Action =
+  | { type: "none" }
+  | { type: "launch"; path: string; args: string[] }
+  | { type: "openUrl"; url: string }
+  | { type: "hotkey"; keys: string[] }
+  | { type: "text"; text: string }
+  | { type: "media"; key: MediaKey }
+  | { type: "command"; command: string }
+  | { type: "obs"; action: ObsOp }
+  | { type: "switchProfile"; id: string }
+  | { type: "sequence"; steps: Action[]; delayMs: number };
+
+export interface DpiStage {
+  dpi: number;
+  color: string;
+  enabled: boolean;
+}
+
+export type LiftOff = "low" | "medium" | "high";
+
+export interface Performance {
+  dpiStages: DpiStage[];
+  activeStage: number;
+  sniperDpi: number;
+  pollingHz: number;
+  liftOff: LiftOff;
+  angleSnap: boolean;
+}
+
+export type Effect = "static" | "breathing" | "colorShift" | "rainbow" | "off";
+
+export interface Lighting {
+  effect: Effect;
+  color: string;
+  color2: string;
+  brightness: number;
+  speed: number;
+  offOnBattery: boolean;
+}
+
+export type Binding =
+  | { type: "default" }
+  | { type: "disabled" }
+  | { type: "mouse"; button: string }
+  | { type: "hotkey"; keys: string[] }
+  | { type: "dpiCycle" }
+  | { type: "dpiShift"; dpi: number }
+  | { type: "openDeck" }
+  | { type: "action"; action: Action };
+
+export interface DeckKey {
+  label: string;
+  glyph: string;
+  color: string;
+  action: Action;
+}
+
+export interface DeckPage {
+  name: string;
+  keys: (DeckKey | null)[];
+}
+
+export interface Deck {
+  cols: number;
+  rows: number;
+  pages: DeckPage[];
+}
+
+export interface Profile {
+  id: string;
+  name: string;
+  performance: Performance;
+  lighting: Lighting;
+  buttons: Record<string, Binding>;
+  deck: Deck;
+  /** Program file names that switch to this profile, e.g. "Warframe.x64.exe". */
+  apps: string[];
+}
+
+export interface ReportTrigger {
+  vid: number;
+  pid: number;
+  usagePage: number;
+  prefix: string;
+}
+
+export interface Settings {
+  deckShortcut: string;
+  closeToTray: boolean;
+  obs: { host: string; port: number; password: string };
+  deckTrigger: ReportTrigger | null;
+  forceMock: boolean;
+  autoSwitch: boolean;
+  /** Profile used when no linked app is in front. null = the first profile. */
+  fallbackProfile: string | null;
+}
+
+export interface Store {
+  settings: Settings;
+  activeProfile: string;
+  profiles: Profile[];
+}
+
+export type Connection = "simulated" | "receiver" | "cable" | "bluetooth";
+
+export interface DeviceInfo {
+  name: string;
+  connection: Connection;
+  vid: number;
+  pid: number;
+  firmware: string | null;
+  protocolReady: boolean;
+  battery: { percent: number; charging: boolean } | null;
+}
+
+export interface Snapshot {
+  store: Store;
+  device: DeviceInfo;
+  configPath: string;
+}
+
+export type SendStatus = { status: "sent" } | { status: "pending" } | { status: "failed"; message: string };
+
+export interface ApplyReport {
+  performance: SendStatus;
+  lighting: SendStatus;
+  buttons: SendStatus;
+}
+
+export interface ForegroundApp {
+  exe: string;
+  title: string;
+}
+
+export interface HidInterface {
+  path: string;
+  vid: number;
+  pid: number;
+  product: string;
+  usagePage: number;
+  usage: number;
+  interfaceNumber: number;
+}
+
+export interface HidReport {
+  ms: number;
+  path: string;
+  hex: string;
+}

@@ -1,0 +1,31 @@
+[package]
+name = "nightdeck"
+version = "0.1.0"
+description = "Settings and Stream Deck overlay for the Corsair Nightsword v2"
+edition = "2021"
+
+[lib]
+name = "nightdeck_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-global-shortcut = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hidapi = "2.6"
+enigo = "0.6"
+obws = "0.15"
+open = "5"
+thiserror = "2"
+parking_lot = "0.12"
+tokio = { version = "1", features = ["time"] }
+active-win-pos-rs = "0.11"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

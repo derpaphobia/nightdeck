@@ -1,0 +1,82 @@
+<script lang="ts">
+  import KeyCapture from "../components/KeyCapture.svelte";
+  import { app } from "../lib/state.svelte";
+  import type { Settings } from "../lib/types";
+
+  let draft = $state<Settings>($state.snapshot(app.store!.settings));
+  let error = $state("");
+  let saved = $state(false);
+
+  // The global-shortcut library names the Windows/Super key "Super".
+  const toShortcut = (keys: string[]) => keys.map((k) => (k === "Meta" ? "Super" : k)).join("+");
+  const fromShortcut = (s: string) => (s ? s.split("+").map((k) => (k === "Super" ? "Meta" : k)) : []);
+
+  async function save() {
+    error = (await app.saveSettings($state.snapshot(draft))) ?? "";
+    saved = !error;
+    if (saved) setTimeout(() => (saved = false), 1500);
+  }
+</script>
+
+<section>
+  <header class="head">
+    <h2>Settings</h2>
+  </header>
+
+  <div class="field">
+    <span class="label">Deck shortcut<span class="sub">Works anywhere, even in games</span></span>
+    <KeyCapture keys={fromShortcut(draft.deckShortcut)} onchange={(k) => (draft.deckShortcut = toShortcut(k))} />
+  </div>
+
+  <div class="field">
+    <label for="tray">Keep running in the tray<span class="sub">Closing the window hides it instead of quitting</span></label>
+    <input id="tray" type="checkbox" class="switch" bind:checked={draft.closeToTray} />
+  </div>
+
+  <div class="field">
+    <span class="label">OBS<span class="sub">OBS → Tools → WebSocket Server Settings</span></span>
+    <div class="row">
+      <input aria-label="OBS host" bind:value={draft.obs.host} style="width: 150px" />
+      <input aria-label="OBS port" type="number" bind:value={draft.obs.port} style="width: 90px" />
+      <input aria-label="OBS password" type="password" placeholder="Password" bind:value={draft.obs.password} style="width: 180px" />
+    </div>
+  </div>
+
+  <div class="field">
+    <label for="mock">Use the simulated mouse<span class="sub">Ignore the real one, for trying things out</span></label>
+    <input id="mock" type="checkbox" class="switch" bind:checked={draft.forceMock} />
+  </div>
+
+  <div class="field">
+    <span class="label">Settings file</span>
+    <code class="path">{app.configPath}</code>
+  </div>
+
+  <div class="row foot">
+    <button type="button" class="btn primary" onclick={save}>Save settings</button>
+    {#if saved}<span class="muted">Saved</span>{/if}
+    {#if error}<span class="err">{error}</span>{/if}
+  </div>
+</section>
+
+<style>
+  .head {
+    margin-bottom: 20px;
+  }
+
+  .path {
+    font-family: ui-monospace, "Cascadia Mono", monospace;
+    font-size: var(--t-sm);
+    color: var(--fog);
+    user-select: text;
+    word-break: break-all;
+  }
+
+  .foot {
+    margin-top: 24px;
+  }
+
+  .err {
+    color: var(--danger);
+  }
+</style>

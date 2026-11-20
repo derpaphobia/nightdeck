@@ -1,0 +1,567 @@
+mod actions;
+mod device;
+mod foreground;
+mod profiles;
+
+use std::{path::PathBuf, sync::Arc, time::Duration};
+
+use hidapi::HidApi;
+use parking_lot::Mutex;
+use serde::Serialize;
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::TrayIconBuilder,
+    AppHandle, Emitter, Manager, PhysicalPosition, State, WindowEvent,
+};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+use actions::{Action, Followup};
+use device::{lab, Backend, Connection, DeviceInfo, SendStatus};
+use profiles::{normalize_app, Binding, Profile, ReportTrigger, Settings, Store};
+
+struct AppState {
+    store: Mutex<Store>,
+    store_path: PathBuf,
+    api: Arc<Mutex<HidApi>>,
+    device: Mutex<Box<dyn Backend>>,
+    listener: Mutex<Option<lab::Reader>>,
+    trigger: Mutex<Option<lab::Reader>>,
+    /// Programs that were recently in front, newest first.
+    recent_apps: Mutex<Vec<String>>,
+    /// True while the active profile was picked by auto-switching.
+    auto_active: Mutex<bool>,
+}
+
+type Res<T> = Result<T, String>;
+
+fn err(e: impl ToString) -> String {
+    e.to_string()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Snapshot {
+    store: Store,
+    device: DeviceInfo,
+    config_path: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ApplyReport {
+    performance: SendStatus,
+    lighting: SendStatus,
+    buttons: SendStatus,
+}
+
+fn apply_profile(state: &AppState, p: &Profile) -> ApplyReport {
+    let mut dev = state.device.lock();
+    ApplyReport {
+        performance: dev.apply_performance(&p.performance).into(),
+        lighting: dev.apply_lighting(&p.lighting).into(),
+        buttons: dev.apply_buttons(&p.buttons).into(),
+    }
+}
+
+fn save(state: &AppState, store: &Store) -> Res<()> {
+    store.save(&state.store_path).map_err(|e| format!("Couldn't save settings: {e}"))
+}
+
+// ---------- Commands: profiles & device ----------
+
+#[tauri::command]
+fn get_snapshot(state: State<AppState>) -> Snapshot {
+    Snapshot {
+        store: state.store.lock().clone(),
+        device: state.device.lock().info(),
+        config_path: state.store_path.to_string_lossy().into_owned(),
+    }
+}
+
+#[tauri::command]
+fn save_profile(state: State<AppState>, profile: Profile) -> Res<ApplyReport> {
+    let mut store = state.store.lock();
+    let Some(slot) = store.profiles.iter_mut().find(|p| p.id == profile.id) else {
+        return Err(format!("No profile with id {}", profile.id));
+    };
+    *slot = profile.clone();
+    save(&state, &store)?;
+    let is_active = store.active_profile == profile.id;
+    drop(store);
+    Ok(if is_active {
+        apply_profile(&state, &profile)
+    } else {
+        ApplyReport { performance: SendStatus::Sent, lighting: SendStatus::Sent, buttons: SendStatus::Sent }
+    })
+}
+
+#[tauri::command]
+fn create_profile(state: State<AppState>, name: String, copy_from: Option<String>) -> Res<Profile> {
+    let mut store = state.store.lock();
+    let id = format!("p{}", std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(err)?
+        .as_millis());
+    let profile = match copy_from.and_then(|src| store.profiles.iter().find(|p| p.id == src).cloned()) {
+        Some(mut p) => {
+            p.id = id;
+            p.name = name;
+            p
+        }
+        None => Profile::new(id, name),
+    };
+    store.profiles.push(profile.clone());
+    save(&state, &store)?;
+    Ok(profile)
+}
+
+#[tauri::command]
+fn delete_profile(state: State<AppState>, id: String) -> Res<()> {
+    let mut store = state.store.lock();
+    if store.profiles.len() == 1 {
+        return Err("You need at least one profile.".into());
+    }
+    store.profiles.retain(|p| p.id != id);
+    if store.active_profile == id {
+        store.active_profile = store.profiles[0].id.clone();
+    }
+    save(&state, &store)
+}
+
+fn activate(app: &AppHandle, id: &str) -> Res<ApplyReport> {
+    let state = app.state::<AppState>();
+    let mut store = state.store.lock();
+    let profile = store
+        .profiles
+        .iter()
+        .find(|p| p.id == id)
+        .cloned()
+        .ok_or_else(|| format!("No profile with id {id}"))?;
+    store.active_profile = id.to_string();
+    save(&state, &store)?;
+    drop(store);
+    let report = apply_profile(&state, &profile);
+    let _ = app.emit("profile-changed", id);
+    Ok(report)
+}
+
+#[tauri::command]
+fn set_active_profile(app: AppHandle, state: State<AppState>, id: String) -> Res<ApplyReport> {
+    // A manual choice sticks until a linked app comes to the front.
+    *state.auto_active.lock() = false;
+    activate(&app, &id)
+}
+
+// ---------- Commands: per-app profiles ----------
+
+#[tauri::command]
+fn recent_apps(state: State<AppState>) -> Vec<String> {
+    state.recent_apps.lock().clone()
+}
+
+/// Links a program to a profile. A program can only belong to one profile,
+/// so it's removed from any other first.
+#[tauri::command]
+fn link_app(state: State<AppState>, profile_id: String, exe: String) -> Res<Store> {
+    let name = exe.trim().rsplit(['/', '\\']).next().unwrap_or("").trim().to_string();
+    if name.is_empty() {
+        return Err("Enter a program name, like Warframe.x64.exe.".into());
+    }
+    let key = normalize_app(&name);
+    let mut store = state.store.lock();
+    if !store.profiles.iter().any(|p| p.id == profile_id) {
+        return Err(format!("No profile with id {profile_id}"));
+    }
+    for p in store.profiles.iter_mut() {
+        p.apps.retain(|a| normalize_app(a) != key);
+        if p.id == profile_id {
+            p.apps.push(name.clone());
+        }
+    }
+    save(&state, &store)?;
+    Ok(store.clone())
+}
+
+#[tauri::command]
+fn unlink_app(state: State<AppState>, profile_id: String, exe: String) -> Res<Store> {
+    let key = normalize_app(&exe);
+    let mut store = state.store.lock();
+    if let Some(p) = store.profiles.iter_mut().find(|p| p.id == profile_id) {
+        p.apps.retain(|a| normalize_app(a) != key);
+    }
+    save(&state, &store)?;
+    Ok(store.clone())
+}
+
+/// Checks the program in front once a second and switches profile when it
+/// changes to (or away from) a linked app.
+fn spawn_app_watcher(app: AppHandle) {
+    std::thread::spawn(move || {
+        let own_pid = std::process::id() as u64;
+        let mut last: Option<String> = None;
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+            let Some(fg) = foreground::current() else { continue };
+            // Our own windows (the deck, settings) don't count.
+            if fg.pid == own_pid {
+                continue;
+            }
+            let key = normalize_app(&fg.exe);
+            if last.as_deref() == Some(key.as_str()) {
+                continue;
+            }
+            last = Some(key.clone());
+
+            let state = app.state::<AppState>();
+            {
+                let mut recent = state.recent_apps.lock();
+                recent.retain(|e| normalize_app(e) != key);
+                recent.insert(0, fg.exe.clone());
+                recent.truncate(12);
+            }
+            let _ = app.emit("foreground-changed", &fg);
+
+            let target = {
+                let store = state.store.lock();
+                if !store.settings.auto_switch {
+                    continue;
+                }
+                match store.profile_for_app(&fg.exe) {
+                    Some(p) => Some((p.id.clone(), true)),
+                    None if *state.auto_active.lock() => Some((store.fallback_id(), false)),
+                    None => None,
+                }
+            };
+            if let Some((id, auto)) = target {
+                let current = state.store.lock().active_profile.clone();
+                if current != id {
+                    if let Err(e) = activate(&app, &id) {
+                        eprintln!("auto-switch failed: {e}");
+                    }
+                }
+                *state.auto_active.lock() = auto;
+            }
+        }
+    });
+}
+
+#[tauri::command]
+fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> Res<()> {
+    let old = state.store.lock().settings.clone();
+    register_deck_shortcut(&app, &settings.deck_shortcut)?;
+    {
+        let mut store = state.store.lock();
+        store.settings = settings.clone();
+        save(&state, &store)?;
+    }
+    if old.force_mock != settings.force_mock {
+        *state.device.lock() = device::detect(&state.api.lock(), settings.force_mock);
+    }
+    restart_trigger(&app, settings.deck_trigger);
+    Ok(())
+}
+
+/// Re-checks what's plugged in. Called by the UI every few seconds.
+#[tauri::command]
+fn refresh_device(state: State<AppState>) -> DeviceInfo {
+    let force_mock = state.store.lock().settings.force_mock;
+    let mut dev = state.device.lock();
+    let current = dev.info();
+    let mut api = state.api.lock();
+    let _ = api.refresh_devices();
+    let still_there = current.connection == Connection::Simulated
+        || api
+            .device_list()
+            .any(|d| d.vendor_id() == current.vid && d.product_id() == current.pid);
+    if current.connection == Connection::Simulated || !still_there {
+        let found = device::detect(&api, force_mock);
+        *dev = found;
+    }
+    dev.info()
+}
+
+// ---------- Commands: actions & deck ----------
+
+async fn run_and_follow(app: &AppHandle, action: &Action) -> Res<()> {
+    let obs = app.state::<AppState>().store.lock().settings.obs.clone();
+    match actions::run(action, &obs).await.map_err(err)? {
+        Followup::None => Ok(()),
+        Followup::SwitchProfile(id) => activate(app, &id).map(|_| ()),
+    }
+}
+
+#[tauri::command]
+async fn run_action(app: AppHandle, action: Action) -> Res<()> {
+    run_and_follow(&app, &action).await
+}
+
+/// A key on the deck was pressed. Hides the deck first so keystrokes go to
+/// whatever window was in front before it opened.
+#[tauri::command]
+async fn press_deck_key(app: AppHandle, page: usize, index: usize) -> Res<()> {
+    let action = {
+        let state = app.state::<AppState>();
+        let store = state.store.lock();
+        store
+            .active()
+            .deck
+            .pages
+            .get(page)
+            .and_then(|p| p.keys.get(index))
+            .and_then(|k| k.as_ref())
+            .map(|k| k.action.clone())
+    };
+    hide_deck(&app);
+    let Some(action) = action else { return Ok(()) };
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    run_and_follow(&app, &action).await
+}
+
+#[tauri::command]
+fn toggle_deck_window(app: AppHandle) {
+    toggle_deck(&app);
+}
+
+#[tauri::command]
+fn hide_deck_window(app: AppHandle) {
+    hide_deck(&app);
+}
+
+// ---------- Commands: lab ----------
+
+#[tauri::command]
+fn lab_scan(state: State<AppState>, all: bool) -> Vec<lab::Interface> {
+    lab::scan(&mut state.api.lock(), all)
+}
+
+#[tauri::command]
+fn lab_listen(app: AppHandle, state: State<AppState>, path: String) -> Res<()> {
+    let handle = app.clone();
+    let reader = lab::listen(&state.api, &path, move |r| {
+        let _ = handle.emit("lab-report", r);
+    })?;
+    *state.listener.lock() = Some(reader);
+    Ok(())
+}
+
+#[tauri::command]
+fn lab_stop(state: State<AppState>) {
+    state.listener.lock().take();
+}
+
+#[tauri::command]
+fn lab_send(state: State<AppState>, path: String, hex: String, kind: lab::ReportKind) -> Res<()> {
+    lab::send(&state.api, &path, &hex, kind)
+}
+
+#[tauri::command]
+fn set_deck_trigger(app: AppHandle, state: State<AppState>, trigger: Option<ReportTrigger>) -> Res<()> {
+    {
+        let mut store = state.store.lock();
+        store.settings.deck_trigger = trigger.clone();
+        save(&state, &store)?;
+    }
+    restart_trigger(&app, trigger);
+    Ok(())
+}
+
+// ---------- Deck window ----------
+
+fn toggle_deck(app: &AppHandle) {
+    let Some(win) = app.get_webview_window("deck") else { return };
+    if win.is_visible().unwrap_or(false) {
+        let _ = win.hide();
+        return;
+    }
+    // Open on the monitor the cursor is on, centred.
+    let placed = (|| {
+        let cursor = app.cursor_position().ok()?;
+        let monitor = app.monitor_from_point(cursor.x, cursor.y).ok()??;
+        let size = win.outer_size().ok()?;
+        let (mp, ms) = (monitor.position(), monitor.size());
+        let x = mp.x + (ms.width as i32 - size.width as i32) / 2;
+        let y = mp.y + (ms.height as i32 - size.height as i32) / 2;
+        win.set_position(PhysicalPosition::new(x, y)).ok()
+    })();
+    if placed.is_none() {
+        let _ = win.center();
+    }
+    let _ = win.emit("deck-opened", ());
+    let _ = win.show();
+    let _ = win.set_focus();
+}
+
+fn hide_deck(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("deck") {
+        let _ = win.hide();
+    }
+}
+
+fn register_deck_shortcut(app: &AppHandle, shortcut: &str) -> Res<()> {
+    let gs = app.global_shortcut();
+    let _ = gs.unregister_all();
+    if shortcut.trim().is_empty() {
+        return Ok(());
+    }
+    gs.register(shortcut)
+        .map_err(|e| format!("Couldn't use \"{shortcut}\" as a shortcut: {e}"))
+}
+
+fn restart_trigger(app: &AppHandle, trigger: Option<ReportTrigger>) {
+    let state = app.state::<AppState>();
+    let mut slot = state.trigger.lock();
+    slot.take();
+    if let Some(t) = trigger {
+        let handle = app.clone();
+        *slot = Some(lab::watch_trigger(state.api.clone(), t, move || {
+            let h = handle.clone();
+            let _ = handle.run_on_main_thread(move || deck_button_pressed(&h));
+        }));
+    }
+}
+
+/// The Stream Deck button was pressed. What it does depends on the active
+/// profile, so it can open the deck in one game and do something else in another.
+fn deck_button_pressed(app: &AppHandle) {
+    let binding = app
+        .state::<AppState>()
+        .store
+        .lock()
+        .active()
+        .buttons
+        .get("streamDeck")
+        .cloned()
+        .unwrap_or(Binding::Default);
+    let action = match binding {
+        Binding::Default | Binding::OpenDeck => return toggle_deck(app),
+        Binding::Disabled => return,
+        Binding::Action { action } => action,
+        Binding::Hotkey { keys } => Action::Hotkey { keys },
+        Binding::Mouse { button } => {
+            if let Err(e) = actions::click_mouse(&button) {
+                let _ = app.emit("action-error", e.to_string());
+            }
+            return;
+        }
+        // These change the mouse's DPI, which needs the decoded protocol.
+        Binding::DpiCycle | Binding::DpiShift { .. } => return,
+    };
+    let h = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = run_and_follow(&h, &action).await {
+            let _ = h.emit("action-error", e);
+        }
+    });
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+    }
+}
+
+// ---------- Entry ----------
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        toggle_deck(app);
+                    }
+                })
+                .build(),
+        )
+        .setup(|app| {
+            let store_path = app.path().app_config_dir()?.join("nightdeck.json");
+            let store = Store::load(&store_path);
+            let api = HidApi::new()?;
+            let device = device::detect(&api, store.settings.force_mock);
+            let settings = store.settings.clone();
+            let active = store.active().clone();
+
+            app.manage(AppState {
+                store: Mutex::new(store),
+                store_path,
+                api: Arc::new(Mutex::new(api)),
+                device: Mutex::new(device),
+                listener: Mutex::new(None),
+                trigger: Mutex::new(None),
+                recent_apps: Mutex::new(Vec::new()),
+                auto_active: Mutex::new(false),
+            });
+
+            let handle = app.handle().clone();
+            if let Err(e) = register_deck_shortcut(&handle, &settings.deck_shortcut) {
+                eprintln!("{e}");
+            }
+            restart_trigger(&handle, settings.deck_trigger);
+            spawn_app_watcher(handle.clone());
+            apply_profile(&app.state::<AppState>(), &active);
+
+            // Tray
+            let open = MenuItem::with_id(app, "open", "Open Nightdeck", true, None::<&str>)?;
+            let deck = MenuItem::with_id(app, "deck", "Show deck", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &deck, &quit])?;
+            let mut tray = TrayIconBuilder::new()
+                .tooltip("Nightdeck")
+                .menu(&menu)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "open" => show_main(app),
+                    "deck" => toggle_deck(app),
+                    "quit" => app.exit(0),
+                    _ => {}
+                });
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            tray.build(app)?;
+
+            // Closing the main window hides it to the tray.
+            if let Some(main) = app.get_webview_window("main") {
+                let h = handle.clone();
+                main.on_window_event(move |event| {
+                    if let WindowEvent::CloseRequested { api, .. } = event {
+                        let state = h.state::<AppState>();
+                        if state.store.lock().settings.close_to_tray {
+                            api.prevent_close();
+                            if let Some(w) = h.get_webview_window("main") {
+                                let _ = w.hide();
+                            }
+                        } else {
+                            h.exit(0);
+                        }
+                    }
+                });
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_snapshot,
+            save_profile,
+            create_profile,
+            delete_profile,
+            set_active_profile,
+            save_settings,
+            refresh_device,
+            run_action,
+            press_deck_key,
+            toggle_deck_window,
+            hide_deck_window,
+            lab_scan,
+            lab_listen,
+            lab_stop,
+            lab_send,
+            set_deck_trigger,
+            recent_apps,
+            link_app,
+            unlink_app,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Nightdeck");
+}

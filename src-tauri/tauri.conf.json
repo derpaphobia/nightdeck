@@ -1,0 +1,51 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Nightdeck",
+  "version": "0.1.0",
+  "identifier": "app.nightdeck.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Nightdeck",
+        "url": "index.html",
+        "width": 1180,
+        "height": 760,
+        "minWidth": 960,
+        "minHeight": 640
+      },
+      {
+        "label": "deck",
+        "title": "Nightdeck deck",
+        "url": "deck.html",
+        "width": 760,
+        "height": 500,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "resizable": false,
+        "shadow": false
+      }
+    ],
+    "security": { "csp": null }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi", "deb", "rpm", "appimage"],
+    "category": "Utility",
+    "shortDescription": "Settings and Stream Deck overlay for the Corsair Nightsword v2",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "linux": {
+      "deb": { "files": { "/usr/lib/udev/rules.d/70-nightdeck.rules": "../packaging/70-nightdeck.rules" } },
+      "rpm": { "files": { "/usr/lib/udev/rules.d/70-nightdeck.rules": "../packaging/70-nightdeck.rules" } }
+    }
+  }
+}

@@ -1,0 +1,133 @@
+import { api, on } from "./api";
+import { accentFrom } from "./mouse";
+import type { ApplyReport, DeviceInfo, Profile, Settings, Store } from "./types";
+
+export type Tab = "performance" | "lighting" | "buttons" | "deck" | "apps" | "lab" | "settings";
+
+const TABS: Tab[] = ["performance", "lighting", "buttons", "deck", "apps", "lab", "settings"];
+
+export type SaveState =
+  | { kind: "idle" }
+  | { kind: "saving" }
+  | { kind: "saved"; pending: boolean }
+  | { kind: "error"; message: string };
+
+class AppModel {
+  store = $state<Store | null>(null);
+  device = $state<DeviceInfo | null>(null);
+  configPath = $state("");
+  tab = $state<Tab>(TABS.includes(location.hash.slice(1) as Tab) ? (location.hash.slice(1) as Tab) : "performance");
+  selectedButton = $state("side1");
+  save = $state<SaveState>({ kind: "idle" });
+
+  /** The profile being edited is always the active one. */
+  profile = $derived<Profile | null>(
+    this.store?.profiles.find((p) => p.id === this.store!.activeProfile) ?? this.store?.profiles[0] ?? null,
+  );
+
+  accent = $derived.by(() => {
+    const l = this.profile?.lighting;
+    if (!l || l.effect === "off") return { accent: "hsl(214 14% 72%)", onAccent: "#15181d" };
+    return accentFrom(l.color);
+  });
+
+  #timer: ReturnType<typeof setTimeout> | undefined;
+
+  async load() {
+    const snap = await api.snapshot();
+    this.store = snap.store;
+    this.device = snap.device;
+    this.configPath = snap.configPath;
+    on<string>("profile-changed", async (id) => {
+      if (!this.store || this.store.activeProfile === id) return;
+      // Save pending edits to the old profile before following the switch.
+      if (this.save.kind === "saving") await this.flush();
+      this.store.activeProfile = id;
+    });
+    on<string>("action-error", (message) => {
+      this.save = { kind: "error", message };
+    });
+    setInterval(async () => {
+      this.device = await api.refreshDevice();
+    }, 5000);
+  }
+
+  /** Call after changing anything on `profile`. Saves shortly after the last change. */
+  touch() {
+    this.save = { kind: "saving" };
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => this.flush(), 350);
+  }
+
+  async flush() {
+    clearTimeout(this.#timer);
+    if (!this.profile) return;
+    try {
+      const report = await api.saveProfile($state.snapshot(this.profile));
+      this.save = { kind: "saved", pending: isPending(report) };
+      const failed = Object.values(report).find((s) => s.status === "failed");
+      if (failed && failed.status === "failed") this.save = { kind: "error", message: failed.message };
+    } catch (e) {
+      this.save = { kind: "error", message: String(e) };
+    }
+  }
+
+  async switchProfile(id: string) {
+    if (!this.store) return;
+    await this.flush();
+    const report = await api.setActiveProfile(id);
+    this.store.activeProfile = id;
+    this.save = { kind: "saved", pending: isPending(report) };
+  }
+
+  async createProfile(name: string, copyActive: boolean) {
+    if (!this.store) return;
+    const p = await api.createProfile(name, copyActive ? this.store.activeProfile : null);
+    this.store.profiles.push(p);
+    await this.switchProfile(p.id);
+  }
+
+  async deleteProfile(id: string) {
+    if (!this.store) return;
+    try {
+      await api.deleteProfile(id);
+      const snap = await api.snapshot();
+      this.store = snap.store;
+    } catch (e) {
+      this.save = { kind: "error", message: String(e) };
+    }
+  }
+
+  async linkApp(profileId: string, exe: string) {
+    if (this.save.kind === "saving") await this.flush();
+    try {
+      this.store = await api.linkApp(profileId, exe);
+      return null;
+    } catch (e) {
+      return String(e);
+    }
+  }
+
+  async unlinkApp(profileId: string, exe: string) {
+    if (this.save.kind === "saving") await this.flush();
+    this.store = await api.unlinkApp(profileId, exe);
+  }
+
+  async saveSettings(settings: Settings) {
+    if (!this.store) return;
+    try {
+      await api.saveSettings($state.snapshot(settings));
+      this.store.settings = settings;
+      this.save = { kind: "saved", pending: false };
+      return null;
+    } catch (e) {
+      return String(e);
+    }
+  }
+}
+
+function isPending(r: ApplyReport) {
+  return Object.values(r).some((s) => s.status === "pending");
+}
+
+export const app = new AppModel();
