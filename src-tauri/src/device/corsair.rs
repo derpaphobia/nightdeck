@@ -55,9 +55,7 @@ const F_DPI: u16 = 0x6d62;
 const F_LIGHT_INDEX: u16 = 0x6d63;
 const F_LIGHT: u16 = 0x6d6e;
 
-/// Lift-off values seen in the captures are 2 and 4. Which label each one
-/// has in Web Hub still needs confirming, so lift-off isn't sent yet.
-const LIFT_OFF_CONFIRMED: bool = false;
+/// Web Hub's Low and High are 2 and 4 (capture 07). Medium is assumed to be 3.
 fn lift_off_value(l: LiftOff) -> u32 {
     match l {
         LiftOff::Low => 2,
@@ -390,9 +388,7 @@ impl Backend for Nightsword {
             me.last_dpi = Some(wanted);
             me.set_if_changed(P_DPI_STAGE, p.active_stage.min(4) as u32)?;
             me.set_if_changed(P_ANGLE_SNAP, p.angle_snap as u32)?;
-            if LIFT_OFF_CONFIRMED {
-                me.set_if_changed(P_LIFT_OFF, lift_off_value(p.lift_off))?;
-            }
+            me.set_if_changed(P_LIFT_OFF, lift_off_value(p.lift_off))?;
             if wrote {
                 me.touch_profile()?;
             }
@@ -436,6 +432,13 @@ impl Backend for Nightsword {
         read_dpi(&dpi, &mut p.performance);
         if let Ok(stage) = self.get(MOUSE, P_DPI_STAGE) {
             p.performance.active_stage = (stage as usize).min(p.performance.dpi_stages.len().saturating_sub(1));
+        }
+        if let Ok(v) = self.get(MOUSE, P_LIFT_OFF) {
+            p.performance.lift_off = match v {
+                0..=2 => LiftOff::Low,
+                3 => LiftOff::Medium,
+                _ => LiftOff::High,
+            };
         }
         if let Ok(snap) = self.get(MOUSE, P_ANGLE_SNAP) {
             p.performance.angle_snap = snap != 0;

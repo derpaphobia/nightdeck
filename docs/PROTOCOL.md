@@ -59,7 +59,7 @@ Device → host:
 |---|---|
 | `03` | Control mode: `1` = mouse runs on its own (onboard), `2` = host is changing things. Web Hub sets 2 before a change and 1 after |
 | `02` | Brightness, 0–1000 |
-| `06` | Lift-off distance. Seen: 2, 4. **Mapping to Web Hub's labels unverified** |
+| `06` | Lift-off distance: 2 = Low, 4 = High (capture 07). Medium is **assumed** to be 3 |
 | `07` | Angle snapping, 0/1 |
 | `0f` | Battery, per mille (730 = 73.0 %). Also pushed as an event |
 | `10` | Battery state (2 seen while running on battery) |

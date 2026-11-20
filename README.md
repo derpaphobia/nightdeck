@@ -19,7 +19,7 @@ Settings and a Stream Deck-style overlay for the Corsair Nightsword v2 Wireless 
 
 The protocol was decoded from Corsair Web Hub captures. See [docs/PROTOCOL.md](docs/PROTOCOL.md) for the details.
 
-**Sent to the mouse:** DPI stages (values, colours, on/off), sniper DPI, current stage, angle snapping, lighting effect and colour, brightness. The battery level is read from the mouse.
+**Sent to the mouse:** DPI stages (values, colours, on/off), sniper DPI, current stage, lift-off distance, angle snapping, lighting effect and colour, brightness. The battery level is read from the mouse.
 
 **Read from the mouse:** the first time Nightdeck sees the mouse, it copies the mouse's current settings into the active profile, so nothing you set in Web Hub is overwritten.
 
@@ -27,7 +27,6 @@ The protocol was decoded from Corsair Web Hub captures. See [docs/PROTOCOL.md](d
 
 **Not yet:**
 - **Polling rate.** The set command wasn't in the capture. One more capture of 06 without an endpoint filter will fix it.
-- **Lift-off distance.** Which raw value matches which Web Hub label still needs confirming.
 - **Onboard button remaps.** Partly decoded, but there's a checksum step that has to be understood first. Until then, remaps that run actions work in software while Nightdeck is running.
 - **Effect speed** and **wired mode.**
 

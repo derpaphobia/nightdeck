@@ -169,9 +169,6 @@
           app.touch();
         }}
       />
-        {#if real}
-          <p class="hint" style="margin-top: 8px">Saved in Nightdeck. Sending it to the mouse is waiting on which setting is which.</p>
-        {/if}
       </div>
     </div>
 
