@@ -41,7 +41,8 @@ class AppModel {
         snap = await api.snapshot();
         break;
       } catch (e) {
-        if (attempt >= 20) throw e;
+        // Give the backend up to 30 seconds before showing the error.
+        if (attempt >= 120) throw e;
         await new Promise((r) => setTimeout(r, 250));
       }
     }

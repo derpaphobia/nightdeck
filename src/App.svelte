@@ -1,5 +1,6 @@
 <script lang="ts">
   import MouseDiagram from "./components/MouseDiagram.svelte";
+  import { inTauri } from "./lib/api";
   import { app, type Tab } from "./lib/state.svelte";
   import Apps from "./views/Apps.svelte";
   import Buttons from "./views/Buttons.svelte";
@@ -22,7 +23,11 @@
   const CONNECTION = { simulated: "Simulated", receiver: "Wireless receiver", cable: "USB cable", bluetooth: "Bluetooth" };
 
   let loadError = $state("");
+  let version = $state("");
   app.load().catch((e) => (loadError = String(e)));
+  if (inTauri) {
+    import("@tauri-apps/api/app").then(({ getVersion }) => getVersion()).then((v) => (version = v));
+  }
 
   const profile = $derived(app.profile);
   const device = $derived(app.device);
@@ -56,6 +61,11 @@
   <main class="fatal">
     <h2>Nightdeck couldn't start</h2>
     <p class="muted">{loadError}</p>
+    {#if version}<p class="muted">Version {version}</p>{/if}
+  </main>
+{:else if !app.store}
+  <main class="fatal">
+    <p class="muted">Starting Nightdeck…</p>
   </main>
 {:else if app.store && profile}
   <div class="shell" style:--accent={app.accent.accent} style:--on-accent={app.accent.onAccent}>
@@ -149,6 +159,7 @@
         {/if}
       </div>
 
+      {#if version}<p class="version">Nightdeck {version}</p>{/if}
       <p class="status" aria-live="polite">
         {#if app.save.kind === "saving"}
           Saving…
@@ -329,8 +340,13 @@
     padding-left: 10px;
   }
 
-  .status {
+  .version {
     margin-top: auto;
+    font-size: var(--t-sm);
+    color: var(--dim);
+  }
+
+  .status {
     font-size: var(--t-sm);
     color: var(--fog);
     min-height: 1.4em;

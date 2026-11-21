@@ -1,6 +1,6 @@
 [package]
 name = "nightdeck"
-version = "0.1.0"
+version = "0.1.1"
 description = "Settings and Stream Deck overlay for the Corsair Nightsword v2"
 edition = "2021"
 
@@ -24,6 +24,7 @@ thiserror = "2"
 parking_lot = "0.12"
 tokio = { version = "1", features = ["time"] }
 active-win-pos-rs = "0.11"
+tauri-plugin-single-instance = "2"
 
 [profile.release]
 lto = true
