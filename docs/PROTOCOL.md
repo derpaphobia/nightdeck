@@ -57,6 +57,7 @@ Device → host:
 
 | Prop | Values |
 |---|---|
+| `03` (target 0) | Receiver control mode. Web Hub sets it to 2 before the session handshake and again right after, and leaves it there. Without it the mouse answers settings with status `03` |
 | `03` | Control mode: `1` = mouse runs on its own (onboard), `2` = host is changing things. Web Hub sets 2 before a change and 1 after |
 | `02` | Brightness, 0–1000 |
 | `06` | Lift-off distance: 2 = Low, 4 = High (capture 07). Medium is **assumed** to be 3 |

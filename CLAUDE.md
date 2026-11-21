@@ -42,8 +42,8 @@ GitHub Actions (`.github/workflows/build.yml`) builds Windows + Linux installers
 
 ## Open work (in priority order)
 
-1. **Startup bug on Windows:** the main window showed "state not managed for field `state` on command `get_snapshot`" even after state registration was moved ahead of USB work in setup. 0.1.1 adds a single-instance plugin, a 30 s retry and a version label in the sidebar. Confirm the version shown is 0.1.1, and if the error remains, find out what delays `app.manage` in `setup`.
-2. First real test of writing settings: DPI stage, lighting, brightness, lift-off, angle snap. Then the Stream Deck button (already works).
+1. **First real test of writing settings** (DPI stage, lighting, brightness, lift-off, angle snap). 0.1.1 started fine on Windows (the startup bug was an old copy still running), but saving failed with "the mouse refused command 0x01 (status 0x03)". Cause found in capture 01: Web Hub puts the *receiver* (target 0) in host mode (prop `03` = 2) before and after the session handshake; `open_session` now does the same. Verify on the real mouse. If a set is still refused, the error now names the property.
+2. The Stream Deck button works.
 3. **Polling rate:** the set command still needs a capture (06 redone, filtered by device address only). Read side: prop `0x01` on target 0, 4 = 1000 Hz.
 4. **Onboard button remaps:** files `6d61`, `6d64`, `6eee`, action files `6d65`+. A `0x1b` command with 4 bytes follows remaps; it looks like a checksum. Decode before writing.
 5. Effect speed/direction, wired mode (USB-C), Medium lift-off (assumed 3).

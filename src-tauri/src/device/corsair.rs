@@ -70,8 +70,8 @@ enum Proto {
     Hid(#[from] hidapi::HidError),
     #[error("the mouse didn't answer (is it switched on and in range?)")]
     Timeout,
-    #[error("the mouse refused command {cmd:#04x} (status {status:#04x})")]
-    Status { cmd: u8, status: u8 },
+    #[error("the mouse refused command {cmd:#04x} {arg:#04x} (status {status:#04x})")]
+    Status { cmd: u8, arg: u8, status: u8 },
 }
 
 impl From<Proto> for DeviceError {
@@ -122,13 +122,17 @@ impl Nightsword {
     // ---------- Transport ----------
 
     fn transact(&mut self, target: u8, cmd: u8, args: &[u8]) -> Result<[u8; 64], Proto> {
-        if !self.session && !(target == RECEIVER && cmd == SESSION) {
+        if !self.session {
             self.open_session()?;
         }
+        self.send(target, 0x01, cmd, args)
+    }
+
+    fn send(&mut self, target: u8, session: u8, cmd: u8, args: &[u8]) -> Result<[u8; 64], Proto> {
         let mut out = [0u8; 65]; // byte 0 is the (absent) report id
         out[1] = target;
         out[2] = 0x01;
-        out[3] = if self.session { 0x01 } else { 0x00 };
+        out[3] = session;
         out[4] = cmd;
         out[5..5 + args.len()].copy_from_slice(args);
         self.dev.write(&out)?;
@@ -139,7 +143,8 @@ impl Nightsword {
             let n = self.dev.read_timeout(&mut buf, 100)?;
             if n >= 5 && buf[0] == target && buf[3] == cmd {
                 if buf[4] != 0 {
-                    return Err(Proto::Status { cmd, status: buf[4] });
+                    let arg = args.first().copied().unwrap_or(0);
+                    return Err(Proto::Status { cmd, arg, status: buf[4] });
                 }
                 return Ok(buf);
             }
@@ -147,13 +152,19 @@ impl Nightsword {
         Err(Proto::Timeout)
     }
 
+    /// Same order as Web Hub (capture 01): put the receiver in host mode,
+    /// open the session, then host mode again inside the session. Without
+    /// this the mouse refuses settings with status 0x03.
     fn open_session(&mut self) -> Result<(), Proto> {
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.subsec_nanos() ^ d.as_secs() as u32)
             .unwrap_or(0x2c6754f4)
             .to_le_bytes();
-        self.transact(RECEIVER, SESSION, &[0x01, nonce[0], nonce[1], nonce[2], nonce[3]])?;
+        let host_mode = [P_MODE, 0x00, MODE_HOST as u8];
+        self.send(RECEIVER, 0x00, SET, &host_mode)?;
+        self.send(RECEIVER, 0x00, SESSION, &[0x01, nonce[0], nonce[1], nonce[2], nonce[3]])?;
+        self.send(RECEIVER, 0x01, SET, &host_mode)?;
         self.session = true;
         Ok(())
     }
