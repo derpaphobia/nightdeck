@@ -79,6 +79,8 @@ impl From<Result<(), DeviceError>> for SendStatus {
 
 pub trait Backend: Send {
     fn info(&mut self) -> DeviceInfo;
+    /// Cheap: no USB traffic.
+    fn connection(&self) -> Connection;
     fn apply_performance(&mut self, p: &Performance) -> Result<(), DeviceError>;
     fn apply_lighting(&mut self, l: &Lighting) -> Result<(), DeviceError>;
     fn apply_buttons(&mut self, b: &BTreeMap<String, Binding>) -> Result<(), DeviceError>;

@@ -34,7 +34,17 @@ class AppModel {
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   async load() {
-    const snap = await api.snapshot();
+    // The backend may still be starting; try for a few seconds.
+    let snap;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        snap = await api.snapshot();
+        break;
+      } catch (e) {
+        if (attempt >= 20) throw e;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    }
     this.store = snap.store;
     this.device = snap.device;
     this.configPath = snap.configPath;
@@ -48,6 +58,7 @@ class AppModel {
       // The backend copied the mouse's own settings in; show them.
       const snap = await api.snapshot();
       this.store = snap.store;
+      this.device = snap.device;
     });
     on<string>("action-error", (message) => {
       this.save = { kind: "error", message };

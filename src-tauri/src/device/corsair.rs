@@ -364,6 +364,10 @@ fn light_file(l: &Lighting) -> Vec<u8> {
 }
 
 impl Backend for Nightsword {
+    fn connection(&self) -> Connection {
+        Connection::Receiver
+    }
+
     fn info(&mut self) -> DeviceInfo {
         DeviceInfo {
             name: "Nightsword v2".into(),

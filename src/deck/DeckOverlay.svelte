@@ -14,8 +14,15 @@
   const page = $derived(deck?.pages[Math.min(pageIndex, deck.pages.length - 1)]);
   const accent = $derived(profile ? accentFrom(profile.lighting.color).accent : undefined);
 
-  async function load() {
-    const snap = await api.snapshot();
+  async function load(attempt = 0) {
+    let snap;
+    try {
+      snap = await api.snapshot();
+    } catch {
+      // The backend may still be starting.
+      if (attempt < 20) setTimeout(() => load(attempt + 1), 250);
+      return;
+    }
     profile = snap.store.profiles.find((p) => p.id === snap.store.activeProfile) ?? snap.store.profiles[0];
     error = "";
     focusIndex = Math.max(0, page?.keys.findIndex(Boolean) ?? 0);
@@ -23,8 +30,8 @@
   }
 
   load();
-  on("deck-opened", load);
-  on("profile-changed", load);
+  on("deck-opened", () => load());
+  on("profile-changed", () => load());
 
   if (inTauri) {
     // Clicking anywhere else closes the deck.

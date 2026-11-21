@@ -299,7 +299,7 @@ fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> 
 fn refresh_device(app: AppHandle, state: State<AppState>) -> DeviceInfo {
     let force_mock = state.store.lock().settings.force_mock;
     let mut dev = state.device.lock();
-    let current = dev.info();
+    let current = DeviceInfo { battery: None, ..dev.info() };
     let mut api = state.api.lock();
     let _ = api.refresh_devices();
     let still_there = current.connection == Connection::Simulated
@@ -531,14 +531,16 @@ pub fn run() {
             let store_path = app.path().app_config_dir()?.join("nightdeck.json");
             let store = Store::load(&store_path);
             let api = HidApi::new()?;
-            let device = device::detect(&api, store.settings.force_mock);
             let settings = store.settings.clone();
 
+            // Register state before anything slow: the windows are already
+            // loading and ask for it straight away. The real mouse is looked
+            // for in the background, so a sleeping mouse can't hold up startup.
             app.manage(AppState {
                 store: Mutex::new(store),
                 store_path,
                 api: Arc::new(Mutex::new(api)),
-                device: Mutex::new(device),
+                device: Mutex::new(Box::new(device::mock::MockMouse::default())),
                 listener: Mutex::new(None),
                 trigger: Mutex::new(None),
                 recent_apps: Mutex::new(Vec::new()),
@@ -551,9 +553,22 @@ pub fn run() {
             }
             restart_trigger(&handle, settings.deck_trigger);
             spawn_app_watcher(handle.clone());
-            import_from_mouse(&handle);
-            let active = app.state::<AppState>().store.lock().active().clone();
-            apply_profile(&app.state::<AppState>(), &active);
+            {
+                let h = handle.clone();
+                std::thread::spawn(move || {
+                    let state = h.state::<AppState>();
+                    let force_mock = state.store.lock().settings.force_mock;
+                    let found = device::detect(&state.api.lock(), force_mock);
+                    let real = found.connection() != Connection::Simulated;
+                    *state.device.lock() = found;
+                    if real {
+                        import_from_mouse(&h);
+                        let active = state.store.lock().active().clone();
+                        apply_profile(&state, &active);
+                    }
+                    let _ = h.emit("store-changed", ());
+                });
+            }
 
             // Tray
             let open = MenuItem::with_id(app, "open", "Open Nightdeck", true, None::<&str>)?;

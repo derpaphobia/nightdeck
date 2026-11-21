@@ -17,6 +17,10 @@ impl Default for MockMouse {
 }
 
 impl Backend for MockMouse {
+    fn connection(&self) -> Connection {
+        Connection::Simulated
+    }
+
     fn info(&mut self) -> DeviceInfo {
         // Drains slowly so the battery readout has something to show.
         let drained = (self.started.elapsed().as_secs() / 600) as u8;
