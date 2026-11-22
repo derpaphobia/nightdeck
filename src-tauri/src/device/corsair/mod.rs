@@ -168,6 +168,39 @@ impl Nightsword {
         self.write_file(tree.header_id, &header)
     }
 
+    /// `import` without the host-mode wrapper.
+    fn import_settings(&mut self, p: &mut Profile) -> bool {
+        let Ok(tree) = self.refresh_tree() else { return false };
+        let Ok(dpi) = self.read_file(tree.header.dpi) else { return false };
+        read_dpi(&dpi, &mut p.performance);
+        if let Ok(stage) = self.get(MOUSE, P_DPI_STAGE) {
+            p.performance.active_stage = (stage as usize).min(p.performance.dpi_stages.len().saturating_sub(1));
+        }
+        if let Ok(v) = self.get(MOUSE, P_LIFT_OFF) {
+            p.performance.lift_off = match v {
+                0..=2 => LiftOff::Low,
+                3 => LiftOff::Medium,
+                _ => LiftOff::High,
+            };
+        }
+        if let Ok(snap) = self.get(MOUSE, P_ANGLE_SNAP) {
+            p.performance.angle_snap = snap != 0;
+        }
+        let light = tree.light_effect.and_then(|e| self.read_file(e).ok());
+        if let Some(light) = &light {
+            read_light(light, &mut p.lighting);
+        }
+        if let Ok(b) = self.get(MOUSE, P_BRIGHTNESS) {
+            p.lighting.brightness = (b / 10).min(100) as u8;
+        }
+        // Remember what's on the mouse so the first save doesn't rewrite it.
+        self.last_dpi = Some(dpi);
+        self.last_light = light;
+        // Bindings are best effort: settings above are already copied.
+        let _ = buttons::import(&mut self.link, &tree, p);
+        true
+    }
+
     fn set_if_changed(&mut self, prop: u8, value: u32) -> Result<(), Proto> {
         if self.last_props.get(&prop) != Some(&value) {
             self.set(MOUSE, prop, value)?;
@@ -237,13 +270,29 @@ impl Backend for Nightsword {
         self.with_host_mode(|me| {
             let tree = me.refresh_tree()?;
             let file = light_file(l);
-            if me.last_light.is_none() {
-                me.last_light = me.read_file(tree.light_effect).ok();
-            }
-            if me.last_light.as_ref() != Some(&file) {
-                me.write_file(tree.light_effect, &file)?;
-                me.last_light = Some(file);
-                me.touch_profile(&tree)?;
+            match tree.light_effect {
+                Some(effect) => {
+                    if me.last_light.is_none() {
+                        me.last_light = me.read_file(effect).ok();
+                    }
+                    if me.last_light.as_ref() != Some(&file) {
+                        me.write_file(effect, &file)?;
+                        me.last_light = Some(file);
+                        me.touch_profile(&tree)?;
+                    }
+                }
+                // A profile Web Hub made has no effect file yet: add one and
+                // point the lighting index at it, like profile 0's.
+                None => {
+                    let list = me.read_file(files::F_PROFILE_LIST)?;
+                    let effect = codec::free_resource_id(&files::used_ids(&mut me.link, &list)?);
+                    me.write_file(effect, &file)?;
+                    let index = me.read_file(tree.header.light_index)?;
+                    me.write_file(tree.header.light_index, &codec::light_index_with(&index, effect))?;
+                    me.touch_profile(&tree)?;
+                    me.last_light = Some(file);
+                    me.tree = Some(ProfileTree { light_effect: Some(effect), ..tree });
+                }
             }
             let brightness = if l.effect == Effect::Off { 0 } else { l.brightness.min(100) as u32 * 10 };
             me.set_if_changed(P_BRIGHTNESS, brightness)?;
@@ -252,36 +301,9 @@ impl Backend for Nightsword {
         Ok(())
     }
 
+    /// Files read as empty unless the mouse is in host mode.
     fn import(&mut self, p: &mut Profile) -> bool {
-        let Ok(tree) = self.refresh_tree() else { return false };
-        let Ok(dpi) = self.read_file(tree.header.dpi) else { return false };
-        read_dpi(&dpi, &mut p.performance);
-        if let Ok(stage) = self.get(MOUSE, P_DPI_STAGE) {
-            p.performance.active_stage = (stage as usize).min(p.performance.dpi_stages.len().saturating_sub(1));
-        }
-        if let Ok(v) = self.get(MOUSE, P_LIFT_OFF) {
-            p.performance.lift_off = match v {
-                0..=2 => LiftOff::Low,
-                3 => LiftOff::Medium,
-                _ => LiftOff::High,
-            };
-        }
-        if let Ok(snap) = self.get(MOUSE, P_ANGLE_SNAP) {
-            p.performance.angle_snap = snap != 0;
-        }
-        let light = self.read_file(tree.light_effect).ok();
-        if let Some(light) = &light {
-            read_light(light, &mut p.lighting);
-        }
-        if let Ok(b) = self.get(MOUSE, P_BRIGHTNESS) {
-            p.lighting.brightness = (b / 10).min(100) as u8;
-        }
-        // Remember what's on the mouse so the first save doesn't rewrite it.
-        self.last_dpi = Some(dpi);
-        self.last_light = light;
-        // Bindings are best effort: settings above are already copied.
-        let _ = buttons::import(&mut self.link, &tree, p);
-        true
+        self.with_host_mode(|me| Ok(me.import_settings(p))).unwrap_or(false)
     }
 
     fn release(&mut self) {
@@ -290,8 +312,18 @@ impl Backend for Nightsword {
     }
 
     fn import_buttons(&mut self, p: &mut Profile) -> bool {
-        let Ok(tree) = self.refresh_tree() else { return false };
-        buttons::import(&mut self.link, &tree, p).is_ok()
+        self.with_host_mode(|me| {
+            let tree = me.refresh_tree()?;
+            buttons::import(&mut me.link, &tree, p)
+        })
+        .is_ok()
+    }
+
+    fn dpi_stage(&mut self) -> Option<usize> {
+        let stage = self.get(MOUSE, P_DPI_STAGE).ok()?;
+        // What the mouse has is what a save would write: don't write it again.
+        self.last_props.insert(P_DPI_STAGE, stage);
+        Some(stage as usize)
     }
 
     fn polling(&mut self) -> Option<u32> {
@@ -333,6 +365,8 @@ mod tests {
     #[test]
     fn tree_change_clears_caches() {
         let state = fake::capture_16();
+        // refresh_tree runs inside host mode in the app.
+        state.lock().unwrap().props.insert((1, 0x03), 2);
         let mut m = mouse(&state);
         m.refresh_tree().unwrap();
         m.last_dpi = Some(vec![1, 2, 3]);
@@ -343,17 +377,6 @@ mod tests {
         assert!(m.last_props.is_empty());
     }
 
-    #[test]
-    fn lighting_goes_to_active_profile() {
-        let state = fake::capture_16();
-        let mut m = mouse(&state);
-        let l = Lighting { effect: Effect::Static, color: "#fc0000".into(), ..Lighting::default() };
-        m.apply_lighting(&l).unwrap();
-        let s = state.lock().unwrap();
-        let ids: Vec<u16> = s.writes.iter().map(|(id, _)| *id).collect();
-        // Effect file of profile 1, then its header; the index already points there.
-        assert_eq!(ids, vec![0x6d75, 0x6d69]);
-    }
 
     #[test]
     fn set_polling_bytes() {
@@ -385,5 +408,54 @@ mod tests {
         // Opening the receiver session sets host mode first; onboard comes last.
         assert_eq!(s.sets[n - 1], (0, 0x03, 1));
         assert!(s.sets.contains(&(1, 0x03, 1)));
+    }
+    #[test]
+    fn lighting_creates_effect_file_when_profile_has_none() {
+        // Profile 1 on the owner's mouse has an empty lighting index.
+        let state = fake::capture_16();
+        let mut m = mouse(&state);
+        let l = Lighting { effect: Effect::Static, color: "#fc0000".into(), ..Lighting::default() };
+        m.apply_lighting(&l).unwrap();
+        let s = state.lock().unwrap();
+        let ids: Vec<u16> = s.writes.iter().map(|(id, _)| *id).collect();
+        // New effect file (lowest free id), the index pointing at it, the header.
+        assert_eq!(ids, vec![0x6d73, 0x6d6f, 0x6d69]);
+        assert_eq!(s.files[&0x6d73], fake::hex("7e 20 01 00 00 00 01 ff 00 00 fc 03 00 01 02"));
+        assert_eq!(s.files[&0x6d6f], fake::hex("69 6c 01 00 08 00 73 6d"));
+    }
+
+    #[test]
+    fn lighting_goes_to_existing_effect_file() {
+        let state = fake::capture_16();
+        state.lock().unwrap().props.insert((1, 0x6e), 0);
+        let mut m = mouse(&state);
+        let l = Lighting { effect: Effect::Static, color: "#fc0000".into(), ..Lighting::default() };
+        m.apply_lighting(&l).unwrap();
+        let ids: Vec<u16> = state.lock().unwrap().writes.iter().map(|(id, _)| *id).collect();
+        assert_eq!(ids, vec![0x6d6e, 0x6d60]);
+    }
+
+    #[test]
+    fn import_reads_files_in_host_mode() {
+        // The mouse reports every file as empty outside host mode.
+        let state = fake::capture_16();
+        state.lock().unwrap().props.insert((1, 0x6e), 0);
+        let mut p = Profile::new("a".into(), "A".into());
+        p.performance.sniper_dpi = 1;
+        assert!(mouse(&state).import(&mut p));
+        assert_eq!(p.performance.sniper_dpi, 200, "DPI file 6d62 wasn't read");
+        assert_eq!(state.lock().unwrap().sets.last(), Some(&(1, 0x03, 1)));
+    }
+
+    #[test]
+    fn dpi_stage_read_is_remembered() {
+        let state = fake::capture_16();
+        state.lock().unwrap().props.insert((1, P_DPI_STAGE), 2);
+        let mut m = mouse(&state);
+        assert_eq!(m.dpi_stage(), Some(2));
+        // Saving the same stage afterwards writes nothing.
+        let before = state.lock().unwrap().sets.len();
+        m.set_if_changed(P_DPI_STAGE, 2).unwrap();
+        assert_eq!(state.lock().unwrap().sets.len(), before);
     }
 }

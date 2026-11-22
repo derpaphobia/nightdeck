@@ -331,6 +331,8 @@ fn refresh_device(app: AppHandle, state: State<AppState>) -> DeviceInfo {
         *dev = found;
     }
     let info = dev.info();
+    // The mouse's own DPI buttons change the stage; follow them.
+    let stage = if info.connection == Connection::Simulated { None } else { dev.dpi_stage() };
     drop(api);
     drop(dev);
     if current.connection == Connection::Simulated && info.connection != Connection::Simulated {
@@ -338,6 +340,14 @@ fn refresh_device(app: AppHandle, state: State<AppState>) -> DeviceInfo {
         import_from_mouse(&app);
         let profile = state.store.lock().active().clone();
         apply_profile(&state, &profile);
+    }
+    if let Some(stage) = stage {
+        let mut store = state.store.lock();
+        if store.sync_dpi_stage(stage) {
+            let _ = save(&state, &store);
+            drop(store);
+            let _ = app.emit("store-changed", ());
+        }
     }
     info
 }

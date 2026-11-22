@@ -44,7 +44,7 @@ Device → host:
 | `1b` | `01` + 4 random bytes | Session handshake, per target. The reply echoes the bytes and adds the session id (reply byte 9) |
 | `01` | `prop 00 value(LE)` | Set property |
 | `02` | `prop` | Get property → `status value(LE)` |
-| `0d` | `handle res_lo res_hi` | Open file (resource id) |
+| `0d` | `handle res_lo res_hi` | Open file (resource id). **Outside host mode (prop `03` = 1) the open succeeds but every file reports size 0**, so read only in host mode (seen on the owner's mouse, 2026-11-22) |
 | `09` | `handle` | File size → size is at reply byte 7 |
 | `08` | `handle` | Read next chunk (59 bytes from reply byte 5) |
 | `06` | `handle len(u32 LE) data…` | Write first chunk (55 data bytes) |
@@ -79,7 +79,7 @@ File ids are **not fixed**: they hang off the active onboard profile. Resolve th
 | `6eee` | Onboard profile list. One entry per profile: `[header id u16] [count u16]` then `count` file ids. Seen: `60 6d 00 00 69 6d 00 00` (profiles `6d60`, `6d69`). With a key combination (Ctrl+B) on a button of profile `6d69` it became `60 6d 00 00 69 6d 01 00 6a 6d`, and went back on the next remap. Two combinations at once: **not captured yet** |
 | Header (`6d60`, `6d69`) | `1e f1 [u32 unix time] [buttons file] [DPI file] 00 00 [lighting index] [flags file] …zeros… [name length u16 at byte 30] [name]`. Web Hub rewrites the time after every change |
 | DPI file (`6d62`, `6d72`) | DPI and stage colours, see below |
-| Lighting index (`6d63`, `6d6f`) | `69 6c 01 00 08 00 [effect file id]` (profile 0 points to `6d6e`) |
+| Lighting index (`6d63`, `6d6f`) | `69 6c [count u16]`, then per entry `08 00 [effect file id]`. Profile 0: `69 6c 01 00 08 00 6e 6d`. Profile `6d69` (made by Web Hub) had `69 6c 00 00`, no effect file at all; Nightdeck then creates one with a new id and writes the index in profile 0's shape |
 | Lighting effect (`6d6e`, …) | See below |
 | Buttons file (`6d61`, `6d70`) | `3d ac 00 00`, then 8-byte entries `[button] 01 00 00 [action file u16] [flag] 00`. Flag meaning unknown; Web Hub writes `41` for a single key, `61` for mouse buttons, key combinations and custom DPI actions, `01` for the factory DPI/profile actions |
 | Flags file (`6d64`, `6d71`) | `af 0b`, then one byte per button id 0–10: `01` = native function, `00` = has an entry in the buttons file |

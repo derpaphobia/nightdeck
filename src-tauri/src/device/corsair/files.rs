@@ -4,7 +4,9 @@
 use super::codec::Header;
 use super::transport::{Link, Proto, Transport};
 
-use super::codec::{light_effect_file, parse_header, parse_profile_list};
+use std::collections::BTreeSet;
+
+use super::codec::{light_effect_file, parse_buttons, parse_header, parse_profile_list};
 use super::transport::MOUSE;
 
 const GET: u8 = 0x02;
@@ -71,7 +73,9 @@ pub struct ProfileTree {
     pub slot: u32,
     pub header_id: u16,
     pub header: Header,
-    pub light_effect: u16,
+    /// None when the profile has no lighting effect file yet (a profile Web
+    /// Hub created: its lighting index is `69 6c 00 00`).
+    pub light_effect: Option<u16>,
 }
 
 impl ProfileTree {
@@ -86,10 +90,23 @@ impl ProfileTree {
         let list = parse_profile_list(&read_file(link, F_PROFILE_LIST)?);
         let header_id = *list.get(slot as usize).or(list.first()).ok_or(Proto::Malformed("profile list"))?;
         let header = parse_header(&read_file(link, header_id)?).ok_or(Proto::Malformed("profile header"))?;
-        let light_effect =
-            light_effect_file(&read_file(link, header.light_index)?).ok_or(Proto::Malformed("lighting index"))?;
+        let light_effect = light_effect_file(&read_file(link, header.light_index)?);
         Ok(Self { slot, header_id, header, light_effect })
     }
+}
+
+/// Every file id either onboard profile uses, so a new one can't clash.
+pub fn used_ids<T: Transport>(link: &mut Link<T>, list: &[u8]) -> Result<BTreeSet<u16>, Proto> {
+    let mut used = BTreeSet::from([F_PROFILE_LIST]);
+    for header_id in parse_profile_list(list) {
+        used.insert(header_id);
+        // Fail closed: an unreadable profile's files can't be avoided.
+        let h = parse_header(&read_file(link, header_id)?).ok_or(Proto::Malformed("profile header"))?;
+        used.extend([h.buttons, h.dpi, h.light_index, h.flags]);
+        used.extend(light_effect_file(&read_file(link, h.light_index)?));
+        used.extend(parse_buttons(&read_file(link, h.buttons)?).iter().map(|e| e.action));
+    }
+    Ok(used)
 }
 
 #[cfg(test)]
@@ -101,26 +118,29 @@ mod tests {
     #[test]
     fn resolves_active_profile_1() {
         let state = fake::capture_16();
+        state.lock().unwrap().props.insert((1, 0x03), 2);
         let mut link = Link::new(fake::transport(&state));
         let tree = ProfileTree::resolve(&mut link).unwrap();
         assert_eq!(tree.slot, 1);
         assert_eq!(tree.header_id, 0x6d69);
         assert_eq!(tree.header.dpi, 0x6d72);
-        assert_eq!(tree.light_effect, 0x6d75);
+        assert_eq!(tree.light_effect, None);
     }
 
     #[test]
     fn resolves_profile_0_when_slot_is_0() {
         let state = fake::capture_16();
+        state.lock().unwrap().props.insert((1, 0x03), 2);
         state.lock().unwrap().props.insert((1, 0x6e), 0);
         let mut link = Link::new(fake::transport(&state));
         let tree = ProfileTree::resolve(&mut link).unwrap();
-        assert_eq!((tree.header_id, tree.light_effect), (0x6d60, 0x6d6e));
+        assert_eq!((tree.header_id, tree.light_effect), (0x6d60, Some(0x6d6e)));
     }
 
     #[test]
     fn write_then_read_long_file() {
         let state = fake::capture_16();
+        state.lock().unwrap().props.insert((1, 0x03), 2);
         let mut link = Link::new(fake::transport(&state));
         let data: Vec<u8> = (0..130u8).collect();
         write_file(&mut link, 0x6d80, &data).unwrap();
@@ -130,6 +150,7 @@ mod tests {
     #[test]
     fn delete_sends_resource_id() {
         let state = fake::capture_16();
+        state.lock().unwrap().props.insert((1, 0x03), 2);
         let mut link = Link::new(fake::transport(&state));
         delete_file(&mut link, 0x6d73).unwrap();
         assert_eq!(state.lock().unwrap().deletes, vec![0x6d73]);

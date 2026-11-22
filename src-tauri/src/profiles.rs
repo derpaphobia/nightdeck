@@ -355,6 +355,18 @@ impl Store {
         self.profiles.iter().find(|p| p.apps.iter().any(|a| normalize_app(a) == exe))
     }
 
+    /// The mouse's DPI buttons changed the stage: follow it in the active
+    /// profile. Returns true if something changed (and needs saving).
+    pub fn sync_dpi_stage(&mut self, stage: usize) -> bool {
+        let id = self.active().id.clone();
+        let Some(p) = self.profiles.iter_mut().find(|p| p.id == id) else { return false };
+        if stage >= p.performance.dpi_stages.len() || p.performance.active_stage == stage {
+            return false;
+        }
+        p.performance.active_stage = stage;
+        true
+    }
+
     /// The profile after the active one, wrapping around.
     pub fn next_profile_id(&self) -> String {
         let i = self.profiles.iter().position(|p| p.id == self.active_profile).unwrap_or(0);
@@ -475,5 +487,15 @@ mod tests {
         let s: Store = serde_json::from_value(v).unwrap();
         assert!(s.settings.mouse_imported);
         assert!(!s.settings.buttons_imported);
+    }
+
+    #[test]
+    fn dpi_stage_from_the_mouse_updates_active_profile() {
+        let mut s = store_0_1_1();
+        assert!(s.sync_dpi_stage(3));
+        assert_eq!(s.active().performance.active_stage, 3);
+        assert!(!s.sync_dpi_stage(3), "no change, nothing to save");
+        // Out of range (fewer stages in this profile): ignored.
+        assert!(!s.sync_dpi_stage(9));
     }
 }

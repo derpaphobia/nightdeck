@@ -63,7 +63,9 @@ fn respond(s: &mut State, p: &[u8]) -> Option<Vec<u8>> {
             s.read_pos = 0;
         }
         0x09 => {
-            let len = s.open.and_then(|id| s.files.get(&id)).map_or(0, |f| f.len()) as u16;
+            // The real mouse reports size 0 unless it's in host mode (prop 03 = 2).
+            let host = s.props.get(&(1, 0x03)) == Some(&2);
+            let len = if host { s.open.and_then(|id| s.files.get(&id)).map_or(0, |f| f.len()) as u16 } else { 0 };
             r.extend_from_slice(&[0x00, 0x0e]);
             r.extend_from_slice(&len.to_le_bytes());
         }
@@ -119,11 +121,12 @@ pub fn capture_16() -> Shared {
     s.files.insert(0x6d60, hex("1e f1 48 6d 00 6b 61 6d 62 6d 00 00 63 6d 64 6d 00 00 00 00 00 00 00 00 00 00 00 00 00 00 23 00 4e 49 47 48 54 53 57 4f 52 44 20 76 32 20 57 52 4c 20 44 65 66 61 75 6c 74 20 50 72 6f 66 69 6c 65 20 31 00"));
     s.files.insert(0x6d69, hex("1e f1 6c c3 02 6b 70 6d 72 6d 00 00 6f 6d 71 6d 00 00 00 00 00 00 00 00 00 00 00 00 00 00 09 00 50 72 6f 66 69 6c 65 20 31 00 00 00 00 00 00 00 00 00"));
     s.files.insert(0x6d63, hex("69 6c 01 00 08 00 6e 6d"));
-    // Profile 1's lighting index wasn't read in any capture; the effect id is made up.
-    s.files.insert(0x6d6f, hex("69 6c 01 00 08 00 75 6d"));
+    // Profile 1 has no lighting effect yet (read from the owner's mouse, 2026-11-22).
+    s.files.insert(0x6d6f, hex("69 6c 00 00"));
     // Profile 0 (capture 11) and profile 1 (capture 16) buttons, flags and actions.
     s.files.insert(0x6d61, hex("3d ac 00 00 07 01 00 00 65 6d 61 00 08 01 00 00 66 6d 01 00 09 01 00 00 67 6d 01 00 0a 01 00 00 68 6d 61 00"));
     s.files.insert(0x6d64, hex(FLAGS));
+    s.files.insert(0x6d62, hex("3d d4 0e 00 1f 00 1f 00 00 80 18 00 90 01 00 00 19 00 20 03 00 00 1a 00 b0 04 00 00 1b 00 40 06 00 00 1c 00 80 0c 00 00 1d 00 c8 00 00 00 2f 00 00 00 ff 00 30 00 00 7f ff 00 31 00 00 ff ff 00 32 00 00 ff 00 00 33 00 ff 00 00 00 34 00 80 00 80 00 49 00 ff ff ff 00"));
     s.files.insert(0x6d65, hex("6e 07 04 00 00 00 00 00 06"));
     s.files.insert(0x6d66, hex("6e 07 04 01 00 00 00 00 01"));
     s.files.insert(0x6d67, hex("6e 07 04 01 00 00 00 00 02"));

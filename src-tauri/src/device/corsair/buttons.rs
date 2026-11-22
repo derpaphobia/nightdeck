@@ -9,10 +9,10 @@ use std::{
 };
 
 use super::codec::{
-    action_file, entry_flag, free_resource_id, light_effect_file, parse_action, parse_buttons, parse_header,
-    parse_profile_list, patch_buttons, patch_flags, touch_header, OnboardAction,
+    action_file, entry_flag, free_resource_id, parse_action, parse_buttons,
+    patch_buttons, patch_flags, touch_header, OnboardAction,
 };
-use super::files::{delete_file, read_file, write_file, ProfileTree, F_PROFILE_LIST};
+use super::files::{delete_file, read_file, used_ids, write_file, ProfileTree, F_PROFILE_LIST};
 use super::hid_keys::{hid_usage, key_name};
 use super::transport::{Link, Proto, Transport};
 use crate::profiles::{Binding, Profile};
@@ -97,20 +97,6 @@ fn wanted(button: &str, label: &str, b: &Binding) -> Result<Wanted, String> {
 
 fn is_combo(a: &OnboardAction) -> bool {
     matches!(a, OnboardAction::Keys { modifiers, .. } if !modifiers.is_empty())
-}
-
-/// Every file id either onboard profile uses, so a new one can't clash.
-fn used_ids<T: Transport>(link: &mut Link<T>, list: &[u8]) -> Result<BTreeSet<u16>, Proto> {
-    let mut used = BTreeSet::from([F_PROFILE_LIST]);
-    for header_id in parse_profile_list(list) {
-        used.insert(header_id);
-        // Fail closed: an unreadable profile's files can't be avoided.
-        let h = parse_header(&read_file(link, header_id)?).ok_or(Proto::Malformed("profile header"))?;
-        used.extend([h.buttons, h.dpi, h.light_index, h.flags]);
-        used.extend(light_effect_file(&read_file(link, h.light_index)?));
-        used.extend(parse_buttons(&read_file(link, h.buttons)?).iter().map(|e| e.action));
-    }
-    Ok(used)
 }
 
 /// The file ids the profile list holds for profile number `slot`.

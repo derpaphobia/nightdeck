@@ -154,9 +154,22 @@ pub fn parse_profile_list(file: &[u8]) -> Vec<u16> {
     ids
 }
 
-/// The lighting index (`69 6c 01 00 08 00 [effect id]`) names the effect file.
+/// The lighting index (`69 6c [count] 08 00 [effect id]`) names the effect
+/// file; a count of 0 (`69 6c 00 00`) means there is none yet.
 pub fn light_effect_file(index: &[u8]) -> Option<u16> {
+    if u16_at(index, 2)? == 0 {
+        return None;
+    }
     u16_at(index, 6).filter(|&id| id != 0)
+}
+
+/// The lighting index pointing at `effect`: one entry `08 00 [id]`.
+pub fn light_index_with(index: &[u8], effect: u16) -> Vec<u8> {
+    let [lo, hi] = effect.to_le_bytes();
+    let magic = index.get(..2).unwrap_or(&[0x69, 0x6c]);
+    let mut out = magic.to_vec();
+    out.extend_from_slice(&[0x01, 0x00, 0x08, 0x00, lo, hi]);
+    out
 }
 
 /// Web Hub stores the time of the last change in the header.
@@ -513,5 +526,18 @@ mod tests {
         assert_eq!(free_resource_id(&used), 0x6d73);
         let gap: std::collections::BTreeSet<u16> = [0x6d60, 0x6d61, 0x6d63].into();
         assert_eq!(free_resource_id(&gap), 0x6d62);
+    }
+
+    #[test]
+    fn empty_lighting_index_has_no_effect() {
+        // Profile 6d69 on the owner's mouse (2026-11-22).
+        assert_eq!(light_effect_file(&hex("69 6c 00 00")), None);
+    }
+
+    #[test]
+    fn lighting_index_for_new_effect() {
+        // Same shape as profile 0's index, which points at 6d6e.
+        assert_eq!(light_index_with(&hex("69 6c 00 00"), 0x6d73), hex("69 6c 01 00 08 00 73 6d"));
+        assert_eq!(light_index_with(&hex("69 6c 01 00 08 00 6e 6d"), 0x6d6e), hex("69 6c 01 00 08 00 6e 6d"));
     }
 }

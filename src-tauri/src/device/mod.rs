@@ -95,6 +95,10 @@ pub trait Backend: Send {
     }
     /// Copies the mouse's current settings into `p`. Returns false if it can't.
     /// Copies only the button bindings on the mouse into `p`.
+    /// The DPI stage the mouse is on (its DPI buttons change it), 0-based.
+    fn dpi_stage(&mut self) -> Option<usize> {
+        None
+    }
     fn import_buttons(&mut self, _p: &mut Profile) -> bool {
         false
     }
