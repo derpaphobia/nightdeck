@@ -289,6 +289,11 @@ impl Backend for Nightsword {
         let _ = self.set(RECEIVER, P_MODE, MODE_ONBOARD);
     }
 
+    fn import_buttons(&mut self, p: &mut Profile) -> bool {
+        let Ok(tree) = self.refresh_tree() else { return false };
+        buttons::import(&mut self.link, &tree, p).is_ok()
+    }
+
     fn polling(&mut self) -> Option<u32> {
         polling_hz(self.get(RECEIVER, P_POLLING).ok()?)
     }

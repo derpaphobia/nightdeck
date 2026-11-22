@@ -110,6 +110,7 @@ let mockStore: Store = (() => {
       s.settings.autoSwitch ??= true;
       s.settings.fallbackProfile ??= null;
       s.settings.mouseImported ??= false;
+      s.settings.buttonsImported ??= false;
       s.settings.pollingHz ??= s.profiles.find((p) => p.id === s.activeProfile)?.performance.pollingHz ?? 1000;
       s.profiles.forEach((p) => {
         if ((p.lighting.effect as string) === "breathing") p.lighting.effect = "colorPulse";
@@ -129,6 +130,7 @@ let mockStore: Store = (() => {
       autoSwitch: true,
       fallbackProfile: null,
       mouseImported: false,
+      buttonsImported: false,
       pollingHz: 1000,
     },
     activeProfile: "default",

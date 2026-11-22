@@ -253,6 +253,9 @@ pub struct Settings {
     pub fallback_profile: Option<String>,
     /// Set once the mouse's own settings have been copied into the active profile.
     pub mouse_imported: bool,
+    /// Set once the bindings on the mouse have been copied in (0.1.1 never did).
+    #[serde(default)]
+    pub buttons_imported: bool,
     /// The normal polling rate. None only in files from before 0.2 (see `Store::migrate`).
     #[serde(default)]
     pub polling_hz: Option<u32>,
@@ -269,6 +272,7 @@ impl Default for Settings {
             auto_switch: true,
             fallback_profile: None,
             mouse_imported: false,
+            buttons_imported: false,
             polling_hz: Some(1000),
         }
     }
@@ -321,13 +325,15 @@ impl Store {
     }
 
     /// The profile linked to a program, matched on file name without case.
-    /// Brings a file from an older version up to date. Safe to run twice.
+    /// Brings a file from 0.1.1 up to date. Safe to run twice.
     pub fn migrate(&mut self) {
-        if self.settings.polling_hz.is_none() {
-            let rate = self.active().performance.polling_hz.unwrap_or(1000);
-            self.settings.polling_hz = Some(rate);
+        // Only files from 0.1.1 lack the normal rate; after this they have it,
+        // so the rest runs once and never touches later edits.
+        if self.settings.polling_hz.is_some() {
+            return;
         }
-        let normal = self.settings.polling_hz;
+        let normal = Some(self.active().performance.polling_hz.unwrap_or(1000));
+        self.settings.polling_hz = normal;
         for p in self.profiles.iter_mut() {
             if p.performance.polling_hz == normal {
                 p.performance.polling_hz = None;
@@ -438,5 +444,36 @@ mod tests {
         assert_eq!(s.next_profile_id(), "b");
         s.active_profile = "b".into();
         assert_eq!(s.next_profile_id(), "a");
+    }
+
+    #[test]
+    fn migrate_keeps_override_equal_to_normal_after_upgrade() {
+        // Already migrated: normal 1000, Warframe has its own 1000. Keep it, so
+        // raising the normal rate later still leaves Warframe at 1000.
+        let mut s = store_0_1_1();
+        s.migrate();
+        s.profiles[1].performance.polling_hz = Some(1000);
+        s.migrate();
+        assert_eq!(s.profiles[1].performance.polling_hz, Some(1000));
+    }
+
+    #[test]
+    fn migrate_keeps_sniper_dpi_edited_later() {
+        let mut s = store_0_1_1();
+        s.migrate();
+        s.profiles[1].performance.sniper_dpi = 600;
+        s.migrate();
+        assert_eq!(s.profiles[1].performance.sniper_dpi, 600);
+    }
+
+    #[test]
+    fn old_store_still_needs_button_import() {
+        // 0.1.1 set mouseImported but never read bindings from the mouse.
+        let mut v = serde_json::to_value(store_0_1_1()).unwrap();
+        v["settings"]["mouseImported"] = true.into();
+        v["settings"].as_object_mut().unwrap().remove("buttonsImported");
+        let s: Store = serde_json::from_value(v).unwrap();
+        assert!(s.settings.mouse_imported);
+        assert!(!s.settings.buttons_imported);
     }
 }

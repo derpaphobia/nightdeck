@@ -2,7 +2,7 @@
 //! front: every change makes the receiver reset and the mouse pause for
 //! about 5 seconds, so it may only happen when a game starts or closes.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 use tauri::{AppHandle, Emitter, Manager};
@@ -30,22 +30,43 @@ pub fn desired_rate(store: &Store, running: &[Running]) -> u32 {
         .unwrap_or(store.settings.polling_hz.unwrap_or(1000))
 }
 
+/// How long the rate stays after the last linked game closes. Launchers
+/// often exit just before the game starts; without this that would be three
+/// resets (and ~15 s without a mouse) for one game start.
+pub const GRACE: Duration = Duration::from_secs(20);
+
 /// Remembers the last rate asked for, per device: when a different device
 /// shows up (the real receiver after the simulated one), it gets the rate too.
 #[derive(Default)]
 pub struct Tracker {
     last: Option<u32>,
     conn: Option<Connection>,
+    /// When the wanted rate went back to normal while an override was set.
+    normal_since: Option<Instant>,
+    /// The normal rate last time; a new one is the user's change, applied at once.
+    normal: Option<u32>,
 }
 
 impl Tracker {
-    pub fn next(&mut self, conn: Connection, desired: u32) -> Option<u32> {
+    pub fn next(&mut self, conn: Connection, desired: u32, normal: u32, now: Instant) -> Option<u32> {
         if self.conn != Some(conn) {
             self.conn = Some(conn);
             self.last = None;
+            self.normal_since = None;
+        }
+        let normal_changed = self.normal.replace(normal).is_some_and(|n| n != normal);
+        let leaving_game = !normal_changed && desired == normal && self.last.is_some_and(|l| l != normal);
+        if leaving_game {
+            let since = *self.normal_since.get_or_insert(now);
+            if now.duration_since(since) < GRACE {
+                return None;
+            }
+        } else {
+            self.normal_since = None;
         }
         let hz = step(self.last, desired)?;
         self.last = Some(hz);
+        self.normal_since = None;
         Some(hz)
     }
 }
@@ -81,9 +102,12 @@ pub fn spawn_polling_watcher(app: AppHandle, change: fn(&AppHandle, u32) -> Resu
             let procs = running(&mut sys);
             let state = app.state::<crate::AppState>();
             // One lock at a time: change_polling takes them in the other order.
-            let desired = desired_rate(&state.store.lock(), &procs);
+            let (desired, normal) = {
+                let store = state.store.lock();
+                (desired_rate(&store, &procs), store.settings.polling_hz.unwrap_or(1000))
+            };
             let conn = state.device.lock().connection();
-            if let Some(hz) = tracker.next(conn, desired) {
+            if let Some(hz) = tracker.next(conn, desired, normal, Instant::now()) {
                 if let Err(e) = change(&app, hz) {
                     let _ = app.emit("action-error", e);
                 }
@@ -153,10 +177,40 @@ mod tests {
     fn real_mouse_appearing_gets_the_rate() {
         use crate::device::Connection::{Receiver, Simulated};
         let mut t = Tracker::default();
-        assert_eq!(t.next(Simulated, 8000), Some(8000));
-        assert_eq!(t.next(Simulated, 8000), None);
+        let now = std::time::Instant::now();
+        assert_eq!(t.next(Simulated, 8000, 8000, now), Some(8000));
+        assert_eq!(t.next(Simulated, 8000, 8000, now), None);
         // The real receiver shows up later: send the rate to it too.
-        assert_eq!(t.next(Receiver, 8000), Some(8000));
-        assert_eq!(t.next(Receiver, 8000), None);
+        assert_eq!(t.next(Receiver, 8000, 8000, now), Some(8000));
+        assert_eq!(t.next(Receiver, 8000, 8000, now), None);
+    }
+
+    #[test]
+    fn launcher_handoff_resets_once() {
+        use crate::device::Connection::Receiver;
+        use std::time::{Duration, Instant};
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut t = Tracker::default();
+        assert_eq!(t.next(Receiver, 8000, 8000, at(0)), Some(8000));
+        // Launcher starts (linked, 1000 Hz).
+        assert_eq!(t.next(Receiver, 1000, 8000, at(1)), Some(1000));
+        // Launcher exits before the game is up: hold the game rate for now.
+        assert_eq!(t.next(Receiver, 8000, 8000, at(5)), None);
+        // The game starts: still 1000, no change.
+        assert_eq!(t.next(Receiver, 1000, 8000, at(9)), None);
+        // The game closes: back to normal only after the grace period.
+        assert_eq!(t.next(Receiver, 8000, 8000, at(100)), None);
+        assert_eq!(t.next(Receiver, 8000, 8000, at(110)), None);
+        assert_eq!(t.next(Receiver, 8000, 8000, at(121)), Some(8000));
+    }
+
+    #[test]
+    fn changing_the_normal_rate_applies_at_once() {
+        use crate::device::Connection::Receiver;
+        let now = std::time::Instant::now();
+        let mut t = Tracker::default();
+        assert_eq!(t.next(Receiver, 8000, 8000, now), Some(8000));
+        assert_eq!(t.next(Receiver, 1000, 1000, now), Some(1000));
     }
 }

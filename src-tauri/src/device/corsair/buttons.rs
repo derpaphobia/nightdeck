@@ -104,12 +104,32 @@ fn used_ids<T: Transport>(link: &mut Link<T>, list: &[u8]) -> Result<BTreeSet<u1
     let mut used = BTreeSet::from([F_PROFILE_LIST]);
     for header_id in parse_profile_list(list) {
         used.insert(header_id);
-        let Some(h) = parse_header(&read_file(link, header_id)?) else { continue };
+        // Fail closed: an unreadable profile's files can't be avoided.
+        let h = parse_header(&read_file(link, header_id)?).ok_or(Proto::Malformed("profile header"))?;
         used.extend([h.buttons, h.dpi, h.light_index, h.flags]);
         used.extend(light_effect_file(&read_file(link, h.light_index)?));
         used.extend(parse_buttons(&read_file(link, h.buttons)?).iter().map(|e| e.action));
     }
     Ok(used)
+}
+
+/// The file ids the profile list holds for profile number `slot`.
+fn listed_files(list: &[u8], slot: u32) -> Vec<u16> {
+    let (mut i, mut n) = (0, 0);
+    while i + 4 <= list.len() && !(list[i] == 0 && list[i + 1] == 0) {
+        let count = u16::from_le_bytes([list[i + 2], list[i + 3]]) as usize;
+        if n == slot {
+            return list
+                .get(i + 4..i + 4 + 2 * count)
+                .unwrap_or_default()
+                .chunks_exact(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .collect();
+        }
+        i += 4 + 2 * count;
+        n += 1;
+    }
+    Vec::new()
 }
 
 /// The profile list with the active profile's file list set to `combo` (the
@@ -156,6 +176,18 @@ pub fn apply<T: Transport>(
     let mut deletes = Vec::new();
     let mut wrote = false;
 
+    // A key combination that's already on the mouse (and listed) keeps its
+    // place, so moving one never leaves two combinations with one listed.
+    let listed = listed_files(&list_file, tree.slot);
+    let keep: Option<u8> = BUTTON_IDS.iter().find_map(|(name, id, label)| {
+        let e = entries.iter().find(|e| e.button == *id && listed.contains(&e.action))?;
+        let b = bindings.get(*name).unwrap_or(&Binding::Default);
+        match wanted(name, label, b) {
+            Ok(Wanted::Action(a)) if is_combo(&a) => Some(e.button),
+            _ => None,
+        }
+    });
+
     for (name, id, label) in BUTTON_IDS {
         let binding = bindings.get(name).unwrap_or(&Binding::Default);
         let entry = entries.iter().find(|e| e.button == id).copied();
@@ -175,7 +207,7 @@ pub fn apply<T: Transport>(
             }
             Ok(Wanted::Action(a)) => a,
         };
-        if is_combo(&action) && combo.is_some() {
+        if is_combo(&action) && (combo.is_some() || keep.is_some_and(|k| k != id)) {
             refused_combos.push(label);
             continue;
         }
@@ -441,5 +473,43 @@ mod tests {
         assert_eq!(BUTTON_IDS.len(), 11);
         assert_eq!(button_id("profile"), Some(7));
         assert_eq!(button_id("streamDeck"), Some(10));
+    }
+
+    #[test]
+    fn combo_already_on_mouse_keeps_its_place() {
+        // DPI up already has Ctrl+C on the mouse. Giving the profile button
+        // (lower id) Ctrl+B must not leave two combinations with one listed.
+        let state = fake::capture_16();
+        mouse(&state).apply_buttons(&binds(&[("dpiUp", hotkey(&["Ctrl", "C"]))])).unwrap();
+        let b = binds(&[("dpiUp", hotkey(&["Ctrl", "C"])), ("profile", hotkey(&["Ctrl", "B"]))]);
+        let r = mouse(&state).apply_buttons(&b);
+        let Err(DeviceError::Protocol(msg)) = r else { panic!("{r:?}") };
+        assert!(msg.contains("Profile button"), "{msg}");
+        let s = state.lock().unwrap();
+        assert_eq!(s.files[&0x6d6b], fake::hex("6e 07 01 00 00 00 00 00 02 e0 06"));
+        assert_eq!(s.files[&0x6d6a], fake::hex("6e 07 04 01 00 00 00 00 08"));
+        assert_eq!(s.files[&0x6eee], fake::hex("60 6d 00 00 69 6d 01 00 6b 6d"));
+    }
+
+    #[test]
+    fn unreadable_other_profile_blocks_new_files() {
+        // If the other profile's header can't be read, its files can't be
+        // avoided, so no new action file may be created.
+        let state = fake::capture_16();
+        state.lock().unwrap().files.insert(0x6d60, fake::hex("00 00 00 00"));
+        let r = mouse(&state).apply_buttons(&binds(&[("forward", hotkey(&["A"]))]));
+        assert!(r.is_err());
+        assert!(!state.lock().unwrap().files.contains_key(&0x6d73));
+    }
+
+    #[test]
+    fn import_buttons_only_touches_bindings() {
+        let state = fake::capture_16();
+        state.lock().unwrap().files.insert(0x6d6a, fake::hex("6e 07 02 00 00 00 00 00 02"));
+        let mut p = Profile::new("a".into(), "A".into());
+        p.performance.sniper_dpi = 777;
+        assert!(mouse(&state).import_buttons(&mut p));
+        assert!(matches!(p.buttons.get("profile"), Some(Binding::Mouse { button }) if button == "right"));
+        assert_eq!(p.performance.sniper_dpi, 777);
     }
 }

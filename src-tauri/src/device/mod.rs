@@ -94,6 +94,10 @@ pub trait Backend: Send {
         Err(DeviceError::ProtocolPending)
     }
     /// Copies the mouse's current settings into `p`. Returns false if it can't.
+    /// Copies only the button bindings on the mouse into `p`.
+    fn import_buttons(&mut self, _p: &mut Profile) -> bool {
+        false
+    }
     fn import(&mut self, _p: &mut Profile) -> bool {
         false
     }

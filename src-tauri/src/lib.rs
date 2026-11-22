@@ -73,11 +73,21 @@ fn apply_profile(state: &AppState, p: &Profile) -> ApplyReport {
 /// Web Hub or the factory) into the active profile instead of overwriting them.
 fn import_from_mouse(app: &AppHandle) {
     let state = app.state::<AppState>();
-    if state.store.lock().settings.mouse_imported {
+    let (settings_done, buttons_done) = {
+        let s = &state.store.lock().settings;
+        (s.mouse_imported, s.buttons_imported)
+    };
+    if settings_done && buttons_done {
         return;
     }
     let mut profile = state.store.lock().active().clone();
-    if !state.device.lock().import(&mut profile) {
+    let ok = {
+        let mut dev = state.device.lock();
+        // 0.1.1 copied the settings but never the bindings: do just those
+        // once, so remaps made in Web Hub aren't overwritten.
+        if settings_done { dev.import_buttons(&mut profile) } else { dev.import(&mut profile) }
+    };
+    if !ok {
         return;
     }
     let mut store = state.store.lock();
@@ -85,6 +95,7 @@ fn import_from_mouse(app: &AppHandle) {
         *slot = profile;
     }
     store.settings.mouse_imported = true;
+    store.settings.buttons_imported = true;
     let _ = save(&state, &store);
     drop(store);
     let _ = app.emit("store-changed", ());
@@ -110,8 +121,11 @@ fn save(state: &AppState, store: &Store) -> Res<()> {
 
 #[tauri::command(async)]
 fn get_snapshot(state: State<AppState>) -> Snapshot {
+    // Never hold the store while waiting for the device: change_polling holds
+    // the device for seconds and then needs the store.
+    let store = state.store.lock().clone();
     Snapshot {
-        store: state.store.lock().clone(),
+        store,
         device: state.device.lock().info(),
         config_path: state.store_path.to_string_lossy().into_owned(),
     }
@@ -334,6 +348,7 @@ fn refresh_device(app: AppHandle, state: State<AppState>) -> DeviceInfo {
 /// so this waits for it to go away and come back, then re-sends the active
 /// profile. Does nothing if the rate is already right.
 fn change_polling(app: &AppHandle, hz: u32) -> Res<()> {
+    let force_mock = app.state::<AppState>().store.lock().settings.force_mock;
     let state = app.state::<AppState>();
     let mut dev = state.device.lock();
     if dev.polling() == Some(hz) {
@@ -366,10 +381,7 @@ fn change_polling(app: &AppHandle, hz: u32) -> Res<()> {
         Duration::from_millis(500),
     );
     let ok = found.is_some();
-    *dev = found.unwrap_or_else(|| {
-        let force_mock = state.store.lock().settings.force_mock;
-        device::detect(&state.api.lock(), force_mock)
-    });
+    *dev = found.unwrap_or_else(|| device::detect(&state.api.lock(), force_mock));
     let info = dev.info();
     drop(dev);
     let _ = app.emit("device-changed", &info);

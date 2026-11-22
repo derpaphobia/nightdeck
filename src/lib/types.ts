@@ -109,6 +109,7 @@ export interface Settings {
   /** Profile used when no linked app is in front. null = the first profile. */
   fallbackProfile: string | null;
   mouseImported: boolean;
+  buttonsImported: boolean;
   /** The normal polling rate. */
   pollingHz: number;
 }
