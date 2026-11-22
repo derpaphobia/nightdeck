@@ -1,7 +1,7 @@
 //! Pure encoders and decoders for the files on the mouse. No USB here, so
 //! everything is tested against bytes from the Web Hub captures.
 
-use crate::profiles::{DpiStage, Effect, Lighting, Performance};
+use crate::profiles::{DpiStage, Effect, Lighting, Performance, POLLING_RATES};
 
 pub fn hex_to_bgr(hex: &str) -> [u8; 3] {
     let h = hex.trim_start_matches('#');
@@ -166,6 +166,17 @@ pub fn touch_header(file: &mut [u8], unix: u32) {
     }
 }
 
+// ---------- Polling ----------
+
+/// The receiver's prop 0x01: 1 = 125 Hz … 7 = 8000 Hz (capture 16).
+pub fn polling_value(hz: u32) -> Option<u8> {
+    POLLING_RATES.iter().position(|&r| r == hz).map(|i| i as u8 + 1)
+}
+
+pub fn polling_hz(value: u32) -> Option<u32> {
+    POLLING_RATES.get((value as usize).checked_sub(1)?).copied()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -279,5 +290,18 @@ mod tests {
         touch_header(&mut h, 0x6b02c4cf);
         assert_eq!(&h[..6], &hex("1e f1 cf c4 02 6b")[..]);
         assert_eq!(&h[6..], &hex(HEADER_1)[6..]);
+    }
+
+    #[test]
+    fn polling_values_match_web_hub() {
+        // Capture 16: 500 → 3, 125 → 1, 2000 → 5, 1000 → 4.
+        assert_eq!(polling_value(125), Some(1));
+        assert_eq!(polling_value(500), Some(3));
+        assert_eq!(polling_value(1000), Some(4));
+        assert_eq!(polling_value(2000), Some(5));
+        assert_eq!(polling_value(8000), Some(7));
+        assert_eq!(polling_value(300), None);
+        assert_eq!(polling_hz(4), Some(1000));
+        assert_eq!(polling_hz(0), None);
     }
 }

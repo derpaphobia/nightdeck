@@ -21,7 +21,7 @@ use hidapi::HidApi;
 
 use super::{Backend, Battery, Connection, DeviceError, DeviceInfo, CORSAIR_VID};
 use crate::profiles::{Binding, Effect, Lighting, LiftOff, Performance, Profile};
-use codec::{light_file, patch_dpi, read_dpi, read_light, touch_header};
+use codec::{light_file, patch_dpi, polling_hz, polling_value, read_dpi, read_light, touch_header};
 use files::ProfileTree;
 use transport::{Link, Proto, Transport, MOUSE, RECEIVER};
 
@@ -44,6 +44,8 @@ const P_BATTERY: u8 = 0x0f;
 const P_BATTERY_STATE: u8 = 0x10;
 const P_PID: u8 = 0x12;
 const P_DPI_STAGE: u8 = 0x4f;
+/// On the receiver (target 0).
+const P_POLLING: u8 = 0x01;
 
 const MODE_ONBOARD: u32 = 1;
 const MODE_HOST: u32 = 2;
@@ -277,6 +279,21 @@ impl Backend for Nightsword {
         true
     }
 
+    fn polling(&mut self) -> Option<u32> {
+        polling_hz(self.get(RECEIVER, P_POLLING).ok()?)
+    }
+
+    /// Same order as Web Hub (capture 16). The receiver answers, then drops
+    /// off USB for about 5 s; both sessions are gone after that.
+    fn set_polling(&mut self, hz: u32) -> Result<(), DeviceError> {
+        let value = polling_value(hz).ok_or_else(|| DeviceError::Protocol(format!("{hz} Hz isn't a rate the mouse supports")))?;
+        self.set(MOUSE, P_MODE, MODE_HOST)?;
+        self.set(RECEIVER, P_MODE, MODE_HOST)?;
+        self.set(RECEIVER, P_POLLING, value as u32)?;
+        self.link.invalidate();
+        Ok(())
+    }
+
     fn apply_buttons(&mut self, b: &BTreeMap<String, Binding>) -> Result<(), DeviceError> {
         // Onboard remaps aren't decoded yet. The Stream Deck button is handled
         // in software, so it only counts as pending if something else changed.
@@ -320,5 +337,25 @@ mod tests {
         let ids: Vec<u16> = s.writes.iter().map(|(id, _)| *id).collect();
         // Effect file of profile 1, then its header; the index already points there.
         assert_eq!(ids, vec![0x6d75, 0x6d69]);
+    }
+
+    #[test]
+    fn set_polling_bytes() {
+        let state = fake::capture_16();
+        let mut m = mouse(&state);
+        m.set_polling(500).unwrap();
+        let s = state.lock().unwrap();
+        // Mouse host mode, receiver host mode, then the rate (capture 16 frame 74565).
+        // (Opening the receiver session adds host-mode sets of its own.)
+        let n = s.sets.len();
+        assert_eq!(&s.sets[n - 2..], &[(0, 0x03, 2), (0, 0x01, 3)]);
+        assert!(s.sets[..n - 2].contains(&(1, 0x03, 2)));
+    }
+
+    #[test]
+    fn reads_polling_rate() {
+        let state = fake::capture_16();
+        state.lock().unwrap().props.insert((0, 0x01), 4);
+        assert_eq!(mouse(&state).polling(), Some(1000));
     }
 }

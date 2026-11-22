@@ -3,7 +3,11 @@ mod device;
 mod foreground;
 mod profiles;
 
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use hidapi::HidApi;
 use parking_lot::Mutex;
@@ -320,6 +324,59 @@ fn refresh_device(app: AppHandle, state: State<AppState>) -> DeviceInfo {
         apply_profile(&state, &profile);
     }
     info
+}
+
+// ---------- Polling rate ----------
+
+/// Sets the receiver's polling rate. The receiver resets itself afterwards,
+/// so this waits for it to go away and come back, then re-sends the active
+/// profile. Does nothing if the rate is already right.
+fn change_polling(app: &AppHandle, hz: u32) -> Res<()> {
+    let state = app.state::<AppState>();
+    let mut dev = state.device.lock();
+    if dev.polling() == Some(hz) {
+        return Ok(());
+    }
+    dev.set_polling(hz).map_err(err)?;
+    if dev.connection() == Connection::Simulated {
+        return Ok(());
+    }
+    let _ = app.emit("device-reconnecting", ());
+
+    let receiver_present = || {
+        let mut api = state.api.lock();
+        let _ = api.refresh_devices();
+        let present = api.device_list().any(|d| d.product_id() == device::corsair::RECEIVER_PID);
+        present
+    };
+    // It answers first and drops off USB a moment later.
+    let gone = Instant::now() + Duration::from_secs(3);
+    while receiver_present() && Instant::now() < gone {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let found = device::reconnect(
+        || {
+            let mut api = state.api.lock();
+            let _ = api.refresh_devices();
+            device::corsair::Nightsword::find(&api).map(|n| Box::new(n) as Box<dyn Backend>)
+        },
+        Duration::from_secs(10),
+        Duration::from_millis(500),
+    );
+    let ok = found.is_some();
+    *dev = found.unwrap_or_else(|| {
+        let force_mock = state.store.lock().settings.force_mock;
+        device::detect(&state.api.lock(), force_mock)
+    });
+    let info = dev.info();
+    drop(dev);
+    let _ = app.emit("device-changed", &info);
+    if !ok {
+        return Err("The mouse didn't come back after changing the polling rate.".into());
+    }
+    let profile = state.store.lock().active().clone();
+    apply_profile(&state, &profile);
+    Ok(())
 }
 
 // ---------- Commands: actions & deck ----------

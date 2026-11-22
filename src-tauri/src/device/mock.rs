@@ -8,11 +8,12 @@ use crate::profiles::{Binding, Lighting, Performance};
 
 pub struct MockMouse {
     started: Instant,
+    polling: u32,
 }
 
 impl Default for MockMouse {
     fn default() -> Self {
-        Self { started: Instant::now() }
+        Self { started: Instant::now(), polling: 1000 }
     }
 }
 
@@ -40,6 +41,15 @@ impl Backend for MockMouse {
     }
 
     fn apply_lighting(&mut self, _: &Lighting) -> Result<(), DeviceError> {
+        Ok(())
+    }
+
+    fn polling(&mut self) -> Option<u32> {
+        Some(self.polling)
+    }
+
+    fn set_polling(&mut self, hz: u32) -> Result<(), DeviceError> {
+        self.polling = hz;
         Ok(())
     }
 

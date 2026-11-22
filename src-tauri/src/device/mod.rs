@@ -84,6 +84,15 @@ pub trait Backend: Send {
     fn apply_performance(&mut self, p: &Performance) -> Result<(), DeviceError>;
     fn apply_lighting(&mut self, l: &Lighting) -> Result<(), DeviceError>;
     fn apply_buttons(&mut self, b: &BTreeMap<String, Binding>) -> Result<(), DeviceError>;
+    /// The polling rate the receiver uses now, in Hz.
+    fn polling(&mut self) -> Option<u32> {
+        None
+    }
+    /// Changes the polling rate. On the real receiver this resets it, so the
+    /// backend has to be found again afterwards (see `reconnect`).
+    fn set_polling(&mut self, _hz: u32) -> Result<(), DeviceError> {
+        Err(DeviceError::ProtocolPending)
+    }
     /// Copies the mouse's current settings into `p`. Returns false if it can't.
     fn import(&mut self, _p: &mut Profile) -> bool {
         false
@@ -98,4 +107,54 @@ pub fn detect(api: &hidapi::HidApi, force_mock: bool) -> Box<dyn Backend> {
         }
     }
     Box::new(mock::MockMouse::default())
+}
+
+/// Calls `find` every `step` until it returns a device or `wait` has passed.
+/// Used after a polling change, while the receiver resets.
+pub fn reconnect(
+    mut find: impl FnMut() -> Option<Box<dyn Backend>>,
+    wait: std::time::Duration,
+    step: std::time::Duration,
+) -> Option<Box<dyn Backend>> {
+    let deadline = std::time::Instant::now() + wait;
+    loop {
+        if let Some(dev) = find() {
+            return Some(dev);
+        }
+        if std::time::Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(step);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    #[test]
+    fn reconnect_gives_up() {
+        let start = Instant::now();
+        let found = reconnect(|| None, Duration::from_millis(50), Duration::from_millis(10));
+        assert!(found.is_none());
+        let took = start.elapsed();
+        assert!(took >= Duration::from_millis(50) && took < Duration::from_millis(200), "{took:?}");
+    }
+
+    #[test]
+    fn reconnect_returns_when_back() {
+        let mut calls = 0;
+        let found = reconnect(
+            || {
+                calls += 1;
+                (calls == 3).then(|| Box::new(mock::MockMouse::default()) as Box<dyn Backend>)
+            },
+            Duration::from_secs(1),
+            Duration::from_millis(1),
+        );
+        assert!(found.is_some());
+        assert_eq!(calls, 3);
+    }
 }
