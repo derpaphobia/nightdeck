@@ -28,7 +28,7 @@ export const FACTORY: Record<string, string> = {
   middle: "Middle click",
   tiltLeft: "Scroll left",
   tiltRight: "Scroll right",
-  profile: "Next profile",
+  profile: "Switch onboard profile",
   dpiUp: "DPI up",
   dpiDown: "DPI down",
   forward: "Forward",
@@ -105,7 +105,7 @@ export function describeBinding(id: string, b: Binding | undefined, profiles: Pr
     case "dpiCycle":
       return "Next DPI stage";
     case "dpiShift":
-      return `Hold for ${b.dpi} DPI`;
+      return "Sniper";
     case "openDeck":
       return "Open deck";
     case "action":

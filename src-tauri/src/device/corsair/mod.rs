@@ -207,6 +207,7 @@ impl Backend for Nightsword {
             firmware: None,
             protocol_ready: true,
             battery: self.read_battery(),
+            polling_hz: self.polling(),
         }
     }
 

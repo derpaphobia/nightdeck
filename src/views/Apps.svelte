@@ -15,6 +15,7 @@
 
   const ownerOf = (exe: string) => store.profiles.find((p) => p.apps.some((a) => a.toLowerCase() === exe.toLowerCase()));
   const onLinux = navigator.userAgent.includes("Linux");
+  const POLLING_RATES = [125, 250, 500, 1000, 2000, 4000, 8000];
 
   api.recentApps().then((r) => (recent = r));
   let unlisten: (() => void) | undefined;
@@ -88,6 +89,29 @@
     <button type="submit" class="btn" disabled={!draft.trim()}>Add</button>
   </form>
   {#if error}<p class="err">{error}</p>{/if}
+
+  <div class="field poll">
+    <label for="game-polling"
+      >Polling rate while this game runs<span class="sub"
+        >Changes when the game starts and changes back when it closes, not when you switch windows.</span
+      ></label
+    >
+    <select
+      id="game-polling"
+      style="justify-self: start; min-width: 220px"
+      value={profile.performance.pollingHz === null ? "" : String(profile.performance.pollingHz)}
+      onchange={(e) => {
+        const v = e.currentTarget.value;
+        profile.performance.pollingHz = v === "" ? null : Number(v);
+        app.touch();
+      }}
+    >
+      <option value="">Same as normal ({settings.pollingHz} Hz)</option>
+      {#each POLLING_RATES as hz (hz)}
+        <option value={String(hz)}>{hz} Hz</option>
+      {/each}
+    </select>
+  </div>
 
   <h3 class="sect">Recently in front</h3>
   <p class="hint">Switch to the game for a moment, then come back here. It shows up in this list.</p>
@@ -174,6 +198,10 @@
 
   .add input {
     flex: 1;
+  }
+
+  .poll {
+    margin-top: 16px;
   }
 
   .err {

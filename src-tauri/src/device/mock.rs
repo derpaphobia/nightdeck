@@ -33,6 +33,7 @@ impl Backend for MockMouse {
             firmware: None,
             protocol_ready: true,
             battery: Some(Battery { percent: 86u8.saturating_sub(drained), charging: false }),
+            polling_hz: Some(self.polling),
         }
     }
 

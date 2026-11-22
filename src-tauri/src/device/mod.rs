@@ -42,6 +42,8 @@ pub struct DeviceInfo {
     /// False until the protocol for this device has been decoded.
     pub protocol_ready: bool,
     pub battery: Option<Battery>,
+    /// The receiver's polling rate right now, in Hz.
+    pub polling_hz: Option<u32>,
 }
 
 #[derive(Debug, thiserror::Error)]

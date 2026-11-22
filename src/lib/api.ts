@@ -152,6 +152,7 @@ const mockDevice: DeviceInfo = {
   firmware: null,
   protocolReady: true,
   battery: { percent: 86, charging: false },
+  pollingHz: 1000,
 };
 
 const sent: ApplyReport = { performance: { status: "sent" }, lighting: { status: "sent" }, buttons: { status: "sent" } };
@@ -189,6 +190,7 @@ async function mock(cmd: string, a: Record<string, unknown>): Promise<unknown> {
       return sent;
     case "save_settings":
       mockStore.settings = clone(a.settings as Settings);
+      mockDevice.pollingHz = mockStore.settings.pollingHz;
       persist();
       return;
     case "set_deck_trigger":

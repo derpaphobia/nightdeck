@@ -131,7 +131,7 @@
     </div>
 
     <div class="field">
-      <span class="label">Polling rate<span class="sub">Reports per second</span></span>
+      <span class="label">Polling rate<span class="sub">Reports per second. Changing it makes the mouse pause for about 5 seconds.</span></span>
       <div>
         <Segmented
           label="Polling rate"
@@ -139,9 +139,7 @@
           value={app.store!.settings.pollingHz}
           onchange={(v) => app.saveSettings({ ...$state.snapshot(app.store!.settings), pollingHz: Number(v) })}
         />
-        {#if real}
-          <p class="hint" style="margin-top: 8px">Saved in Nightdeck. Sending it to the mouse needs one more capture.</p>
-        {/if}
+        <p class="hint" style="margin-top: 8px">Games linked in the Apps tab can use their own rate while they run.</p>
         {#if app.store!.settings.pollingHz >= 4000}
           <p class="hint" style="margin-top: 8px">
             High polling costs battery. Corsair rates 8k at about 47 hours with lighting off and about 25 with it on.

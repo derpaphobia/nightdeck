@@ -15,6 +15,8 @@ export type SaveState =
 class AppModel {
   store = $state<Store | null>(null);
   device = $state<DeviceInfo | null>(null);
+  /** True while the receiver resets after a polling change. */
+  reconnecting = $state(false);
   configPath = $state("");
   tab = $state<Tab>(TABS.includes(location.hash.slice(1) as Tab) ? (location.hash.slice(1) as Tab) : "performance");
   selectedButton = $state("forward");
@@ -60,6 +62,13 @@ class AppModel {
       const snap = await api.snapshot();
       this.store = snap.store;
       this.device = snap.device;
+    });
+    on("device-reconnecting", () => {
+      this.reconnecting = true;
+    });
+    on<DeviceInfo>("device-changed", (info) => {
+      this.device = info;
+      this.reconnecting = false;
     });
     on<string>("action-error", (message) => {
       this.save = { kind: "error", message };

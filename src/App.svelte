@@ -136,7 +136,7 @@
         </div>
         <div>
           <dt>Polling</dt>
-          <dd>{profile.performance.pollingHz ?? app.store.settings.pollingHz} Hz</dd>
+          <dd>{device?.pollingHz ?? app.store.settings.pollingHz} Hz</dd>
         </div>
         {#if device?.battery}
           <div>
@@ -150,7 +150,7 @@
       </dl>
 
       <div class="device">
-        <p>{device?.name ?? "Looking for the mouse"}</p>
+        <p>{app.reconnecting ? "Reconnecting…" : (device?.name ?? "Looking for the mouse")}</p>
         <p class="muted">{device ? CONNECTION[device.connection] : ""}</p>
         {#if device && !device.protocolReady}
           <p class="notice">

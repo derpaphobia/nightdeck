@@ -9,16 +9,27 @@
   const def = $derived(BUTTONS.find((b) => b.id === app.selectedButton) ?? BUTTONS[0]);
   const binding = $derived<Binding>(profile.buttons[def.id] ?? { type: "default" });
 
-  const KINDS: { value: Binding["type"]; label: string }[] = [
+  const KINDS: { value: Binding["type"]; label: string; onMouse?: boolean }[] = [
     { value: "default", label: "Factory default" },
     { value: "mouse", label: "Mouse button" },
-    { value: "hotkey", label: "Keyboard shortcut" },
-    { value: "dpiCycle", label: "Next DPI stage" },
-    { value: "dpiShift", label: "Sniper (hold for lower DPI)" },
+    { value: "hotkey", label: "Keyboard key or shortcut" },
+    { value: "dpiUp", label: "DPI up", onMouse: true },
+    { value: "dpiDown", label: "DPI down", onMouse: true },
+    { value: "dpiCycle", label: "Next DPI stage", onMouse: true },
+    { value: "dpiShift", label: "Sniper (hold for lower DPI)", onMouse: true },
+    { value: "nextProfile", label: "Next Nightdeck profile" },
     { value: "openDeck", label: "Open deck" },
     { value: "action", label: "Run an action" },
-    { value: "disabled", label: "Off" },
   ];
+  // The Stream Deck button runs in Nightdeck, so it can't change the mouse's DPI.
+  const kinds = $derived(KINDS.filter((k) => !(k.onMouse && def.id === "streamDeck")));
+
+  const NIGHTDECK_KINDS: Binding["type"][] = ["nextProfile", "openDeck", "action"];
+  const isCombo = (b: Binding | undefined) =>
+    b?.type === "hotkey" && b.keys.some((k) => ["Ctrl", "Shift", "Alt", "Meta"].includes(k)) && b.keys.length > 1;
+  const otherCombo = $derived(
+    Object.entries(profile.buttons).some(([id, b]) => id !== def.id && id !== "streamDeck" && isCombo(b)),
+  );
 
   function fresh(type: Binding["type"]): Binding {
     switch (type) {
@@ -75,7 +86,7 @@
           value={binding.type}
           onchange={(e) => set(fresh(e.currentTarget.value as Binding["type"]))}
         >
-          {#each KINDS as k (k.value)}
+          {#each kinds as k (k.value)}
             <option value={k.value}>{k.label}</option>
           {/each}
         </select>
@@ -88,6 +99,9 @@
           </select>
         {:else if binding.type === "hotkey"}
           <KeyCapture keys={binding.keys} onchange={(keys) => set({ type: "hotkey", keys })} />
+          {#if otherCombo && def.id !== "streamDeck"}
+            <p class="hint">Only one button per profile can use Ctrl, Shift or Alt for now. Single keys work on every button.</p>
+          {/if}
         {:else if binding.type === "dpiShift"}
           <label class="row">
             <input
@@ -96,10 +110,15 @@
               max="33000"
               step="50"
               style="width: 110px"
-              value={binding.dpi}
-              onchange={(e) => set({ type: "dpiShift", dpi: Number(e.currentTarget.value) })}
+              value={profile.performance.sniperDpi}
+              aria-label="Sniper DPI"
+              onchange={(e) => {
+                const dpi = Math.round(Math.min(33000, Math.max(100, Number(e.currentTarget.value) || 100)) / 50) * 50;
+                profile.performance.sniperDpi = dpi;
+                set({ type: "dpiShift", dpi });
+              }}
             />
-            <span class="muted">DPI while held</span>
+            <span class="muted">DPI while held. Every sniper button in this profile uses it.</span>
           </label>
         {:else if binding.type === "action"}
           <ActionEditor
@@ -107,10 +126,11 @@
             profiles={app.store!.profiles}
             onchange={(action) => set({ type: "action", action })}
           />
-          <p class="hint">Actions run in Nightdeck, so it needs to be running (it can sit in the tray).</p>
         {/if}
-        {#if def.id === "streamDeck" && (binding.type === "dpiCycle" || binding.type === "dpiShift")}
-          <p class="hint">DPI changes from this button start working once the mouse's protocol is decoded.</p>
+        {#if NIGHTDECK_KINDS.includes(binding.type) && def.id !== "streamDeck"}
+          <p class="hint">Works while Nightdeck is running. The button types F13–F21, which Nightdeck listens for.</p>
+        {:else if binding.type === "action"}
+          <p class="hint">Actions run in Nightdeck, so it needs to be running (it can sit in the tray).</p>
         {/if}
         {#if binding.type === "openDeck"}
           <p class="hint">Opens the deck overlay with the keys from the Deck tab.</p>

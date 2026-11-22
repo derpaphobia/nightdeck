@@ -129,6 +129,8 @@ export interface DeviceInfo {
   firmware: string | null;
   protocolReady: boolean;
   battery: { percent: number; charging: boolean } | null;
+  /** The receiver's polling rate right now. */
+  pollingHz: number | null;
 }
 
 export interface Snapshot {
