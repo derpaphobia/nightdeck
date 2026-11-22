@@ -52,9 +52,6 @@ pub enum DeviceError {
     Hid(#[from] hidapi::HidError),
     #[error("{0}")]
     Protocol(String),
-    /// Most of it was sent; the named part still waits on the protocol.
-    #[error("sent, except the {0}, which isn't decoded yet")]
-    PartlyPending(String),
 }
 
 /// Result of pushing one group of settings to the mouse.
@@ -71,7 +68,6 @@ impl From<Result<(), DeviceError>> for SendStatus {
         match r {
             Ok(()) => SendStatus::Sent,
             Err(DeviceError::ProtocolPending) => SendStatus::Pending,
-            Err(DeviceError::PartlyPending(_)) => SendStatus::Pending,
             Err(e) => SendStatus::Failed { message: e.to_string() },
         }
     }

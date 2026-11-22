@@ -19,7 +19,7 @@ use tauri::{
     tray::TrayIconBuilder,
     AppHandle, Emitter, Manager, PhysicalPosition, State, WindowEvent,
 };
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use actions::{Action, Followup};
 use device::{lab, Backend, Connection, DeviceInfo, SendStatus};
@@ -287,7 +287,7 @@ fn spawn_app_watcher(app: AppHandle) {
 #[tauri::command(async)]
 fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> Res<()> {
     let old = state.store.lock().settings.clone();
-    register_deck_shortcut(&app, &settings.deck_shortcut)?;
+    register_shortcuts(&app, &settings.deck_shortcut)?;
     {
         let mut store = state.store.lock();
         store.settings = settings.clone();
@@ -508,14 +508,32 @@ fn hide_deck(app: &AppHandle) {
     }
 }
 
-fn register_deck_shortcut(app: &AppHandle, shortcut: &str) -> Res<()> {
+/// Registers the deck shortcut and F13–F21, the keys buttons with a
+/// Nightdeck action type (see remote_keys.rs).
+fn register_shortcuts(app: &AppHandle, deck_shortcut: &str) -> Res<()> {
     let gs = app.global_shortcut();
     let _ = gs.unregister_all();
-    if shortcut.trim().is_empty() {
+    for b in remote_keys::REMOTE_BUTTONS {
+        if let Some(name) = remote_keys::shortcut_name(b) {
+            if let Err(e) = gs.register(name.as_str()) {
+                eprintln!("couldn't register {name}: {e}");
+            }
+        }
+    }
+    if deck_shortcut.trim().is_empty() {
         return Ok(());
     }
-    gs.register(shortcut)
-        .map_err(|e| format!("Couldn't use \"{shortcut}\" as a shortcut: {e}"))
+    gs.register(deck_shortcut)
+        .map_err(|e| format!("Couldn't use \"{deck_shortcut}\" as a shortcut: {e}"))
+}
+
+/// Which button's F13–F21 key this shortcut is, if any.
+fn remote_button(shortcut: &Shortcut) -> Option<&'static str> {
+    remote_keys::REMOTE_BUTTONS.into_iter().find(|b| {
+        remote_keys::shortcut_name(b)
+            .and_then(|n| n.parse::<Shortcut>().ok())
+            .is_some_and(|s| &s == shortcut)
+    })
 }
 
 fn restart_trigger(app: &AppHandle, trigger: Option<ReportTrigger>) {
@@ -533,21 +551,45 @@ fn restart_trigger(app: &AppHandle, trigger: Option<ReportTrigger>) {
 /// The Stream Deck button was pressed. What it does depends on the active
 /// profile, so it can open the deck in one game and do something else in another.
 fn deck_button_pressed(app: &AppHandle) {
+    run_binding(app, "streamDeck");
+}
+
+/// Switches to the next Nightdeck profile and sends it to the mouse, like a
+/// manual switch. Runs off the UI thread because it talks to the mouse.
+fn next_profile(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let state = app.state::<AppState>();
+        *state.auto_active.lock() = false;
+        let id = state.store.lock().next_profile_id();
+        if let Err(e) = activate(&app, &id) {
+            let _ = app.emit("action-error", e);
+        }
+    });
+}
+
+/// Runs the Nightdeck side of a button's binding in the active profile: the
+/// Stream Deck button's event, or a button typing its F13–F21 key.
+fn run_binding(app: &AppHandle, button: &str) {
     let binding = app
         .state::<AppState>()
         .store
         .lock()
         .active()
         .buttons
-        .get("streamDeck")
+        .get(button)
         .cloned()
         .unwrap_or(Binding::Default);
+    let is_deck_button = button == "streamDeck";
     let action = match binding {
-        Binding::Default | Binding::OpenDeck => return toggle_deck(app),
-        Binding::Disabled => return,
-        // Wired up with the F13–F21 keys (plan task 8).
-        Binding::NextProfile => return,
+        Binding::OpenDeck => return toggle_deck(app),
+        Binding::Default if is_deck_button => return toggle_deck(app),
+        Binding::NextProfile => return next_profile(app),
         Binding::Action { action } => action,
+        // Everything below runs on the mouse itself, except on the Stream
+        // Deck button, whose binding is never written to the mouse.
+        _ if !is_deck_button => return,
+        Binding::Default | Binding::Disabled => return,
         Binding::Hotkey { keys } => Action::Hotkey { keys },
         Binding::Mouse { button } => {
             if let Err(e) = actions::click_mouse(&button) {
@@ -584,9 +626,12 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _shortcut, event| {
+                .with_handler(|app, shortcut, event| {
                     if event.state() == ShortcutState::Pressed {
-                        toggle_deck(app);
+                        match remote_button(shortcut) {
+                            Some(button) => run_binding(app, button),
+                            None => toggle_deck(app),
+                        }
                     }
                 })
                 .build(),
@@ -612,7 +657,7 @@ pub fn run() {
             });
 
             let handle = app.handle().clone();
-            if let Err(e) = register_deck_shortcut(&handle, &settings.deck_shortcut) {
+            if let Err(e) = register_shortcuts(&handle, &settings.deck_shortcut) {
                 eprintln!("{e}");
             }
             restart_trigger(&handle, settings.deck_trigger);

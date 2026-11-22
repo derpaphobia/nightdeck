@@ -35,6 +35,7 @@ pub const BUTTON_IDS: [(&str, u8, &str); 11] = [
     ("streamDeck", 10, "Stream Deck button"),
 ];
 
+#[cfg(test)]
 pub fn button_id(name: &str) -> Option<u8> {
     BUTTON_IDS.iter().find(|(n, _, _)| *n == name).map(|(_, id, _)| *id)
 }

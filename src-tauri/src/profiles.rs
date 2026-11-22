@@ -349,6 +349,12 @@ impl Store {
         self.profiles.iter().find(|p| p.apps.iter().any(|a| normalize_app(a) == exe))
     }
 
+    /// The profile after the active one, wrapping around.
+    pub fn next_profile_id(&self) -> String {
+        let i = self.profiles.iter().position(|p| p.id == self.active_profile).unwrap_or(0);
+        self.profiles[(i + 1) % self.profiles.len()].id.clone()
+    }
+
     pub fn fallback_id(&self) -> String {
         self.settings
             .fallback_profile
@@ -424,5 +430,13 @@ mod tests {
     fn new_profile_binds_profile_button_to_next_profile() {
         let p = Profile::new("x".into(), "X".into());
         assert!(matches!(p.buttons.get("profile"), Some(Binding::NextProfile)));
+    }
+
+    #[test]
+    fn next_profile_wraps() {
+        let mut s = store_0_1_1();
+        assert_eq!(s.next_profile_id(), "b");
+        s.active_profile = "b".into();
+        assert_eq!(s.next_profile_id(), "a");
     }
 }
