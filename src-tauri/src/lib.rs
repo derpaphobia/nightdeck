@@ -1,6 +1,7 @@
 mod actions;
 mod device;
 mod foreground;
+mod polling;
 mod profiles;
 
 use std::{
@@ -615,6 +616,7 @@ pub fn run() {
             }
             restart_trigger(&handle, settings.deck_trigger);
             spawn_app_watcher(handle.clone());
+            polling::spawn_polling_watcher(handle.clone(), change_polling);
             {
                 let h = handle.clone();
                 std::thread::spawn(move || {
