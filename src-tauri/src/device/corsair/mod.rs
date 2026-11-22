@@ -6,6 +6,10 @@
 //! Settings live in small files on the mouse that are read, patched and
 //! written back, exactly like Corsair Web Hub does.
 
+pub mod codec;
+#[cfg(test)]
+mod fake;
+mod files;
 pub mod transport;
 
 use std::{
@@ -16,7 +20,9 @@ use std::{
 use hidapi::HidApi;
 
 use super::{Backend, Battery, Connection, DeviceError, DeviceInfo, CORSAIR_VID};
-use crate::profiles::{Binding, DpiStage, Effect, Lighting, LiftOff, Performance, Profile};
+use crate::profiles::{Binding, Effect, Lighting, LiftOff, Performance, Profile};
+use codec::{light_file, patch_dpi, read_dpi, read_light, touch_header};
+use files::ProfileTree;
 use transport::{Link, Proto, Transport, MOUSE, RECEIVER};
 
 pub const RECEIVER_PID: u16 = 0x2b1b;
@@ -28,12 +34,6 @@ const COMMAND_USAGE: u16 = 0x01;
 // Commands
 const SET: u8 = 0x01;
 const GET: u8 = 0x02;
-const CLOSE: u8 = 0x05;
-const WRITE: u8 = 0x06;
-const WRITE_MORE: u8 = 0x07;
-const READ: u8 = 0x08;
-const SIZE: u8 = 0x09;
-const OPEN: u8 = 0x0d;
 
 // Properties
 const P_MODE: u8 = 0x03;
@@ -48,11 +48,6 @@ const P_DPI_STAGE: u8 = 0x4f;
 const MODE_ONBOARD: u32 = 1;
 const MODE_HOST: u32 = 2;
 
-// Files
-const F_PROFILE: u16 = 0x6d60;
-const F_DPI: u16 = 0x6d62;
-const F_LIGHT_INDEX: u16 = 0x6d63;
-const F_LIGHT: u16 = 0x6d6e;
 
 /// Web Hub's Low and High are 2 and 4 (capture 07). Medium is assumed to be 3.
 fn lift_off_value(l: LiftOff) -> u32 {
@@ -79,8 +74,9 @@ pub struct Nightsword {
     last_light: Option<Vec<u8>>,
     last_props: BTreeMap<u8, u32>,
     battery: Option<(Instant, Option<Battery>)>,
+    /// The active onboard profile's files, re-read before every change.
+    tree: Option<ProfileTree>,
 }
-
 impl Nightsword {
     pub fn find(api: &HidApi) -> Option<Self> {
         let info = api.device_list().find(|d| {
@@ -107,6 +103,7 @@ impl Nightsword {
             last_light: None,
             last_props: BTreeMap::new(),
             battery: None,
+            tree: None,
         }
     }
 
@@ -128,41 +125,24 @@ impl Nightsword {
     }
 
     fn read_file(&mut self, res: u16) -> Result<Vec<u8>, Proto> {
-        let [lo, hi] = res.to_le_bytes();
-        self.transact(MOUSE, OPEN, &[0x00, lo, hi])?;
-        let result = (|| {
-            let size = self.transact(MOUSE, SIZE, &[0x00])?;
-            let len = u16::from_le_bytes([size[7], size[8]]) as usize;
-            let mut data = Vec::with_capacity(len);
-            while data.len() < len {
-                let chunk = self.transact(MOUSE, READ, &[0x00])?;
-                let take = (len - data.len()).min(59);
-                data.extend_from_slice(&chunk[5..5 + take]);
-            }
-            Ok(data)
-        })();
-        let _ = self.transact(MOUSE, CLOSE, &[0x01, 0x00]);
-        result
+        files::read_file(&mut self.link, res)
     }
 
     fn write_file(&mut self, res: u16, data: &[u8]) -> Result<(), Proto> {
-        let [lo, hi] = res.to_le_bytes();
-        self.transact(MOUSE, OPEN, &[0x00, lo, hi])?;
-        let result = (|| {
-            let len = (data.len() as u32).to_le_bytes();
-            let first = data.len().min(55);
-            let mut args = vec![0x00, len[0], len[1], len[2], len[3]];
-            args.extend_from_slice(&data[..first]);
-            self.transact(MOUSE, WRITE, &args)?;
-            for chunk in data[first..].chunks(59) {
-                let mut args = vec![0x00];
-                args.extend_from_slice(chunk);
-                self.transact(MOUSE, WRITE_MORE, &args)?;
-            }
-            Ok(())
-        })();
-        let _ = self.transact(MOUSE, CLOSE, &[0x01, 0x00]);
-        result
+        files::write_file(&mut self.link, res, data)
+    }
+
+    /// Finds the active onboard profile's files. If the mouse switched
+    /// profiles since last time, what was cached belongs to the other one.
+    fn refresh_tree(&mut self) -> Result<ProfileTree, Proto> {
+        let tree = ProfileTree::resolve(&mut self.link)?;
+        if self.tree.as_ref() != Some(&tree) {
+            self.last_dpi = None;
+            self.last_light = None;
+            self.last_props.clear();
+            self.tree = Some(tree.clone());
+        }
+        Ok(tree)
     }
 
     /// Runs `f` with the mouse in host mode, and always hands control back
@@ -177,14 +157,11 @@ impl Nightsword {
     }
 
     /// Web Hub updates the profile's "last changed" time after every change.
-    fn touch_profile(&mut self) -> Result<(), Proto> {
-        let mut header = self.read_file(F_PROFILE)?;
-        if header.len() >= 6 {
-            let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as u32).unwrap_or(0);
-            header[2..6].copy_from_slice(&now.to_le_bytes());
-            self.write_file(F_PROFILE, &header)?;
-        }
-        Ok(())
+    fn touch_profile(&mut self, tree: &ProfileTree) -> Result<(), Proto> {
+        let mut header = self.read_file(tree.header_id)?;
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as u32).unwrap_or(0);
+        touch_header(&mut header, now);
+        self.write_file(tree.header_id, &header)
     }
 
     fn set_if_changed(&mut self, prop: u8, value: u32) -> Result<(), Proto> {
@@ -211,115 +188,6 @@ impl Nightsword {
     }
 }
 
-// ---------- Settings files ----------
-
-fn hex_to_bgr(hex: &str) -> [u8; 3] {
-    let h = hex.trim_start_matches('#');
-    let n = u32::from_str_radix(h, 16).unwrap_or(0);
-    [(n & 0xff) as u8, ((n >> 8) & 0xff) as u8, ((n >> 16) & 0xff) as u8]
-}
-
-/// Patches the DPI file read from the mouse with the profile's stages,
-/// keeping everything Nightdeck doesn't know about.
-fn patch_dpi(mut file: Vec<u8>, p: &Performance) -> Vec<u8> {
-    let mut i = 4;
-    while i + 6 <= file.len() {
-        let key = u16::from_le_bytes([file[i], file[i + 1]]);
-        let val = &mut file[i + 2..i + 6];
-        match key {
-            0x1f => {
-                let old = u32::from_le_bytes([val[0], val[1], val[2], val[3]]);
-                let mut mask = old & !0x1f;
-                for (n, s) in p.dpi_stages.iter().enumerate().take(5) {
-                    if s.enabled {
-                        mask |= 1 << n;
-                    }
-                }
-                val.copy_from_slice(&mask.to_le_bytes());
-            }
-            0x18..=0x1c => {
-                if let Some(s) = p.dpi_stages.get((key - 0x18) as usize) {
-                    val.copy_from_slice(&s.dpi.to_le_bytes());
-                }
-            }
-            0x1d => val.copy_from_slice(&p.sniper_dpi.to_le_bytes()),
-            0x2f..=0x33 => {
-                if let Some(s) = p.dpi_stages.get((key - 0x2f) as usize) {
-                    let [b, g, r] = hex_to_bgr(&s.color);
-                    val.copy_from_slice(&[b, g, r, 0]);
-                }
-            }
-            _ => {}
-        }
-        i += 6;
-    }
-    file
-}
-
-fn bgr_to_hex(b: u8, g: u8, r: u8) -> String {
-    format!("#{r:02x}{g:02x}{b:02x}")
-}
-
-/// The reverse of `patch_dpi`: fills in stages from the mouse's DPI file.
-fn read_dpi(file: &[u8], p: &mut Performance) {
-    let mut stages: Vec<DpiStage> = (0..5)
-        .map(|n| p.dpi_stages.get(n).cloned().unwrap_or(DpiStage { dpi: 800, color: "#ffffff".into(), enabled: true }))
-        .collect();
-    let mut i = 4;
-    while i + 6 <= file.len() {
-        let key = u16::from_le_bytes([file[i], file[i + 1]]);
-        let v = &file[i + 2..i + 6];
-        let value = u32::from_le_bytes([v[0], v[1], v[2], v[3]]);
-        match key {
-            0x1f => {
-                for (n, s) in stages.iter_mut().enumerate() {
-                    s.enabled = value & (1 << n) != 0;
-                }
-            }
-            0x18..=0x1c => stages[(key - 0x18) as usize].dpi = value,
-            0x1d => p.sniper_dpi = value,
-            0x2f..=0x33 => stages[(key - 0x2f) as usize].color = bgr_to_hex(v[0], v[1], v[2]),
-            _ => {}
-        }
-        i += 6;
-    }
-    p.dpi_stages = stages;
-}
-
-fn read_light(file: &[u8], l: &mut Lighting) {
-    if file.len() < 2 {
-        return;
-    }
-    let effect = match u16::from_le_bytes([file[0], file[1]]) {
-        0x207e => Effect::Static,
-        0xa402 => Effect::Rainbow,
-        0xa5fa => Effect::ColorShift,
-        0xad4f => Effect::ColorPulse,
-        0x0022 => Effect::Watercolor,
-        0x0065 => Effect::Horizon,
-        _ => return, // an effect Nightdeck doesn't know; leave the profile alone
-    };
-    l.effect = effect;
-    if matches!(effect, Effect::Static | Effect::Watercolor) && file.len() >= 11 && file[6] == 1 {
-        l.color = bgr_to_hex(file[8], file[9], file[10]);
-    }
-}
-
-const ZONES: [u8; 4] = [0x03, 0x00, 0x01, 0x02];
-
-fn light_file(l: &Lighting) -> Vec<u8> {
-    let [b, g, r] = hex_to_bgr(&l.color);
-    let mut f = match l.effect {
-        Effect::Static | Effect::Off => vec![0x7e, 0x20, 0x01, 0x00, 0x00, 0x00, 0x01, 0xff, b, g, r],
-        Effect::Rainbow => vec![0x02, 0xa4, 0x02, 0x03, 0x00, 0x00, 0x00],
-        Effect::ColorShift => vec![0xfa, 0xa5, 0x02, 0x03, 0x00, 0x00, 0x00],
-        Effect::ColorPulse => vec![0x4f, 0xad, 0x02, 0x03, 0x00, 0x00, 0x00],
-        Effect::Watercolor => vec![0x22, 0x00, 0x03, 0x03, 0x00, 0x00, 0x01, 0xff, b, g, r],
-        Effect::Horizon => vec![0x65, 0x00, 0x02, 0x04, 0x04, 0x00, 0x00],
-    };
-    f.extend_from_slice(&ZONES);
-    f
-}
 
 impl Backend for Nightsword {
     fn connection(&self) -> Connection {
@@ -340,11 +208,12 @@ impl Backend for Nightsword {
 
     fn apply_performance(&mut self, p: &Performance) -> Result<(), DeviceError> {
         self.with_host_mode(|me| {
-            let current = me.read_file(F_DPI)?;
+            let tree = me.refresh_tree()?;
+            let current = me.read_file(tree.header.dpi)?;
             let wanted = patch_dpi(current.clone(), p);
             let mut wrote = false;
             if wanted != current && me.last_dpi.as_ref() != Some(&wanted) {
-                me.write_file(F_DPI, &wanted)?;
+                me.write_file(tree.header.dpi, &wanted)?;
                 wrote = true;
             }
             me.last_dpi = Some(wanted);
@@ -352,7 +221,7 @@ impl Backend for Nightsword {
             me.set_if_changed(P_ANGLE_SNAP, p.angle_snap as u32)?;
             me.set_if_changed(P_LIFT_OFF, lift_off_value(p.lift_off))?;
             if wrote {
-                me.touch_profile()?;
+                me.touch_profile(&tree)?;
             }
             Ok(())
         })?;
@@ -375,12 +244,15 @@ impl Backend for Nightsword {
 
     fn apply_lighting(&mut self, l: &Lighting) -> Result<(), DeviceError> {
         self.with_host_mode(|me| {
+            let tree = me.refresh_tree()?;
             let file = light_file(l);
+            if me.last_light.is_none() {
+                me.last_light = me.read_file(tree.light_effect).ok();
+            }
             if me.last_light.as_ref() != Some(&file) {
-                me.write_file(F_LIGHT, &file)?;
-                me.write_file(F_LIGHT_INDEX, &[0x69, 0x6c, 0x01, 0x00, 0x08, 0x00, 0x6e, 0x6d])?;
+                me.write_file(tree.light_effect, &file)?;
                 me.last_light = Some(file);
-                me.touch_profile()?;
+                me.touch_profile(&tree)?;
             }
             let brightness = if l.effect == Effect::Off { 0 } else { l.brightness.min(100) as u32 * 10 };
             me.set_if_changed(P_BRIGHTNESS, brightness)?;
@@ -390,7 +262,8 @@ impl Backend for Nightsword {
     }
 
     fn import(&mut self, p: &mut Profile) -> bool {
-        let Ok(dpi) = self.read_file(F_DPI) else { return false };
+        let Ok(tree) = self.refresh_tree() else { return false };
+        let Ok(dpi) = self.read_file(tree.header.dpi) else { return false };
         read_dpi(&dpi, &mut p.performance);
         if let Ok(stage) = self.get(MOUSE, P_DPI_STAGE) {
             p.performance.active_stage = (stage as usize).min(p.performance.dpi_stages.len().saturating_sub(1));
@@ -405,15 +278,16 @@ impl Backend for Nightsword {
         if let Ok(snap) = self.get(MOUSE, P_ANGLE_SNAP) {
             p.performance.angle_snap = snap != 0;
         }
-        if let Ok(light) = self.read_file(F_LIGHT) {
-            read_light(&light, &mut p.lighting);
+        let light = self.read_file(tree.light_effect).ok();
+        if let Some(light) = &light {
+            read_light(light, &mut p.lighting);
         }
         if let Ok(b) = self.get(MOUSE, P_BRIGHTNESS) {
             p.lighting.brightness = (b / 10).min(100) as u8;
         }
         // Remember what's on the mouse so the first save doesn't rewrite it.
         self.last_dpi = Some(dpi);
-        self.last_light = self.read_file(F_LIGHT).ok();
+        self.last_light = light;
         true
     }
 
@@ -432,73 +306,33 @@ impl Backend for Nightsword {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::profiles::Performance;
 
-    fn hex(s: &str) -> Vec<u8> {
-        s.split_whitespace().map(|b| u8::from_str_radix(b, 16).unwrap()).collect()
-    }
-
-    // The DPI file as read from the mouse in capture 01.
-    const FACTORY: &str = "3d d4 0e 00 1f 00 1f 00 00 80 18 00 90 01 00 00 19 00 20 03 00 00 1a 00 b0 04 00 00 1b 00 40 06 00 00 1c 00 80 0c 00 00 1d 00 c8 00 00 00 2f 00 00 00 ff 00 30 00 00 7f ff 00 31 00 00 ff ff 00 32 00 00 ff 00 00 33 00 ff 00 00 00 34 00 80 00 80 00 49 00 ff ff ff 00";
-
-    #[test]
-    fn factory_profile_round_trips() {
-        // Nightdeck's defaults are the factory settings, so patching changes nothing.
-        let file = hex(FACTORY);
-        assert_eq!(patch_dpi(file.clone(), &Performance::default()), file);
+    fn mouse(state: &fake::Shared) -> Nightsword {
+        Nightsword::with_transport(Box::new(fake::transport(state)))
     }
 
     #[test]
-    fn matches_web_hub_stage1_800() {
-        // Capture 02: stage 1 set to 800.
-        let mut p = Performance::default();
-        p.dpi_stages[0].dpi = 800;
-        let out = patch_dpi(hex(FACTORY), &p);
-        assert_eq!(&out[10..16], &hex("18 00 20 03 00 00")[..]);
+    fn tree_change_clears_caches() {
+        let state = fake::capture_16();
+        let mut m = mouse(&state);
+        m.refresh_tree().unwrap();
+        m.last_dpi = Some(vec![1, 2, 3]);
+        m.last_props.insert(P_LIFT_OFF, 2);
+        state.lock().unwrap().props.insert((1, 0x6e), 0);
+        m.refresh_tree().unwrap();
+        assert_eq!(m.last_dpi, None);
+        assert!(m.last_props.is_empty());
     }
 
     #[test]
-    fn matches_web_hub_stage2_disabled() {
-        // Capture 05: stage 2 disabled gives mask 0x8000001d.
-        let mut p = Performance::default();
-        p.dpi_stages[1].enabled = false;
-        let out = patch_dpi(hex(FACTORY), &p);
-        assert_eq!(&out[4..10], &hex("1f 00 1d 00 00 80")[..]);
-    }
-
-    #[test]
-    fn matches_web_hub_stage1_green() {
-        // Capture 04: stage 1 colour set to green.
-        let mut p = Performance::default();
-        p.dpi_stages[0].color = "#00ff00".into();
-        let out = patch_dpi(hex(FACTORY), &p);
-        assert_eq!(&out[46..52], &hex("2f 00 00 ff 00 00")[..]);
-    }
-
-    #[test]
-    fn reads_factory_stages() {
-        let mut p = Performance::default();
-        p.dpi_stages.truncate(2);
-        read_dpi(&hex(FACTORY), &mut p);
-        let dpis: Vec<u32> = p.dpi_stages.iter().map(|s| s.dpi).collect();
-        assert_eq!(dpis, vec![400, 800, 1200, 1600, 3200]);
-        assert_eq!(p.dpi_stages[0].color, "#ff0000");
-        assert_eq!(p.dpi_stages[1].color, "#ff7f00");
-        assert_eq!(p.sniper_dpi, 200);
-    }
-
-    #[test]
-    fn reads_static_light() {
-        let mut l = Lighting::default();
-        read_light(&hex("7e 20 01 00 00 00 01 ff fc 00 00 03 00 01 02"), &mut l);
-        assert_eq!(l.effect, Effect::Static);
-        assert_eq!(l.color, "#0000fc");
-    }
-
-    #[test]
-    fn static_red_matches_web_hub() {
-        // Capture 08/10: static red (Web Hub's picker gives 0xfc).
+    fn lighting_goes_to_active_profile() {
+        let state = fake::capture_16();
+        let mut m = mouse(&state);
         let l = Lighting { effect: Effect::Static, color: "#fc0000".into(), ..Lighting::default() };
-        assert_eq!(light_file(&l), hex("7e 20 01 00 00 00 01 ff 00 00 fc 03 00 01 02"));
+        m.apply_lighting(&l).unwrap();
+        let s = state.lock().unwrap();
+        let ids: Vec<u16> = s.writes.iter().map(|(id, _)| *id).collect();
+        // Effect file of profile 1, then its header; the index already points there.
+        assert_eq!(ids, vec![0x6d75, 0x6d69]);
     }
 }

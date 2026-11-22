@@ -26,6 +26,8 @@ pub enum Proto {
     Timeout,
     #[error("the mouse refused command {cmd:#04x} {arg:#04x} (status {status:#04x})")]
     Status { cmd: u8, arg: u8, status: u8 },
+    #[error("the mouse sent a {0} Nightdeck doesn't understand")]
+    Malformed(&'static str),
 }
 
 /// One HID report out, one in. `HidDevice` in the app, a script in tests.
