@@ -110,6 +110,8 @@ pub enum Binding {
     Disabled,
     Mouse { button: String },
     Hotkey { keys: Vec<String> },
+    DpiUp,
+    DpiDown,
     DpiCycle,
     /// Switch to the next Nightdeck profile and send it to the mouse.
     NextProfile,

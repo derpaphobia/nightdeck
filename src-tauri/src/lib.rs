@@ -3,6 +3,7 @@ mod device;
 mod foreground;
 mod polling;
 mod profiles;
+mod remote_keys;
 
 use std::{
     path::PathBuf,
@@ -555,7 +556,7 @@ fn deck_button_pressed(app: &AppHandle) {
             return;
         }
         // These change the mouse's DPI, which needs the decoded protocol.
-        Binding::DpiCycle | Binding::DpiShift { .. } => return,
+        Binding::DpiUp | Binding::DpiDown | Binding::DpiCycle | Binding::DpiShift { .. } => return,
     };
     let h = app.clone();
     tauri::async_runtime::spawn(async move {

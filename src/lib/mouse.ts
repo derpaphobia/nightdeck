@@ -98,6 +98,10 @@ export function describeBinding(id: string, b: Binding | undefined, profiles: Pr
       return keysLabel(b.keys);
     case "nextProfile":
       return "Next Nightdeck profile";
+    case "dpiUp":
+      return "DPI up";
+    case "dpiDown":
+      return "DPI down";
     case "dpiCycle":
       return "Next DPI stage";
     case "dpiShift":

@@ -54,6 +54,8 @@ export type Binding =
   | { type: "disabled" }
   | { type: "mouse"; button: string }
   | { type: "hotkey"; keys: string[] }
+  | { type: "dpiUp" }
+  | { type: "dpiDown" }
   | { type: "dpiCycle" }
   | { type: "nextProfile" }
   | { type: "dpiShift"; dpi: number }

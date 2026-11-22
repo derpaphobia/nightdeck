@@ -20,6 +20,8 @@ pub struct State {
     pub sets: Vec<(u8, u8, u32)>,
     /// Stop answering once this many commands were answered.
     pub answer_limit: Option<usize>,
+    /// Don't answer the first write chunk to this file (a timeout).
+    pub fail_write: Option<u16>,
     answered: usize,
     open: Option<u16>,
     read_pos: usize,
@@ -71,6 +73,7 @@ fn respond(s: &mut State, p: &[u8]) -> Option<Vec<u8>> {
             r.extend_from_slice(&file[s.read_pos..end]);
             s.read_pos = end;
         }
+        0x06 if s.open.is_some() && s.open == s.fail_write => return None,
         0x06 => {
             let len = u32::from_le_bytes([p[5], p[6], p[7], p[8]]) as usize;
             let data = p[9..9 + len.min(55)].to_vec();
@@ -118,7 +121,23 @@ pub fn capture_16() -> Shared {
     s.files.insert(0x6d63, hex("69 6c 01 00 08 00 6e 6d"));
     // Profile 1's lighting index wasn't read in any capture; the effect id is made up.
     s.files.insert(0x6d6f, hex("69 6c 01 00 08 00 75 6d"));
+    // Profile 0 (capture 11) and profile 1 (capture 16) buttons, flags and actions.
+    s.files.insert(0x6d61, hex("3d ac 00 00 07 01 00 00 65 6d 61 00 08 01 00 00 66 6d 01 00 09 01 00 00 67 6d 01 00 0a 01 00 00 68 6d 61 00"));
+    s.files.insert(0x6d64, hex(FLAGS));
+    s.files.insert(0x6d65, hex("6e 07 04 00 00 00 00 00 06"));
+    s.files.insert(0x6d66, hex("6e 07 04 01 00 00 00 00 01"));
+    s.files.insert(0x6d67, hex("6e 07 04 01 00 00 00 00 02"));
+    s.files.insert(0x6d68, hex("6e 07 01 00 00 00 00 00 03 e0 e2 45"));
+    s.files.insert(0x6d70, hex(BUTTONS_16));
+    s.files.insert(0x6d71, hex(FLAGS));
+    s.files.insert(0x6d6a, hex("6e 07 04 01 00 00 00 00 08"));
+    s.files.insert(0x6d6b, hex("6e 07 04 01 00 00 00 00 01"));
+    s.files.insert(0x6d6c, hex("6e 07 04 01 00 00 00 00 02"));
+    s.files.insert(0x6d6d, hex("6e 07 01 00 00 00 00 00 03 e0 e2 45"));
     s.props.insert((1, 0x6e), 1);
     s.props.insert((1, 0x12), 0x2b1c);
     Arc::new(Mutex::new(s))
 }
+
+pub const BUTTONS_16: &str = "3d ac 00 00 07 01 00 00 6a 6d 01 00 08 01 00 00 6b 6d 01 00 09 01 00 00 6c 6d 01 00 0a 01 00 00 6d 6d 61 00";
+pub const FLAGS: &str = "af 0b 01 01 01 01 01 01 01 00 00 00 00";

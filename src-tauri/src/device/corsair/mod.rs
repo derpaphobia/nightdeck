@@ -6,6 +6,7 @@
 //! Settings live in small files on the mouse that are read, patched and
 //! written back, exactly like Corsair Web Hub does.
 
+mod buttons;
 pub mod codec;
 #[cfg(test)]
 mod fake;
@@ -277,6 +278,8 @@ impl Backend for Nightsword {
         // Remember what's on the mouse so the first save doesn't rewrite it.
         self.last_dpi = Some(dpi);
         self.last_light = light;
+        // Bindings are best effort: settings above are already copied.
+        let _ = buttons::import(&mut self.link, &tree, p);
         true
     }
 
@@ -296,13 +299,14 @@ impl Backend for Nightsword {
     }
 
     fn apply_buttons(&mut self, b: &BTreeMap<String, Binding>) -> Result<(), DeviceError> {
-        // Onboard remaps aren't decoded yet. The Stream Deck button is handled
-        // in software, so it only counts as pending if something else changed.
-        let only_deck = b.iter().all(|(k, v)| k == "streamDeck" || matches!(v, Binding::Default));
-        if only_deck {
+        let problems = self.with_host_mode(|me| {
+            let tree = me.refresh_tree()?;
+            buttons::apply(&mut me.link, &tree, b)
+        })?;
+        if problems.is_empty() {
             Ok(())
         } else {
-            Err(DeviceError::ProtocolPending)
+            Err(DeviceError::Protocol(problems.join(" ")))
         }
     }
 }
