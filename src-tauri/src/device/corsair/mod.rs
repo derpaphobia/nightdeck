@@ -6,15 +6,18 @@
 //! Settings live in small files on the mouse that are read, patched and
 //! written back, exactly like Corsair Web Hub does.
 
+pub mod transport;
+
 use std::{
     collections::BTreeMap,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use hidapi::{HidApi, HidDevice};
+use hidapi::HidApi;
 
 use super::{Backend, Battery, Connection, DeviceError, DeviceInfo, CORSAIR_VID};
 use crate::profiles::{Binding, DpiStage, Effect, Lighting, LiftOff, Performance, Profile};
+use transport::{Link, Proto, Transport, MOUSE, RECEIVER};
 
 pub const RECEIVER_PID: u16 = 0x2b1b;
 pub const VENDOR_PAGE: u16 = 0xff42;
@@ -22,11 +25,7 @@ pub const VENDOR_PAGE: u16 = 0xff42;
 pub const EVENT_USAGE: u16 = 0x02;
 const COMMAND_USAGE: u16 = 0x01;
 
-const RECEIVER: u8 = 0x00;
-const MOUSE: u8 = 0x01;
-
 // Commands
-const SESSION: u8 = 0x1b;
 const SET: u8 = 0x01;
 const GET: u8 = 0x02;
 const CLOSE: u8 = 0x05;
@@ -64,16 +63,6 @@ fn lift_off_value(l: LiftOff) -> u32 {
     }
 }
 
-#[derive(Debug, thiserror::Error)]
-enum Proto {
-    #[error("USB: {0}")]
-    Hid(#[from] hidapi::HidError),
-    #[error("the mouse didn't answer (is it switched on and in range?)")]
-    Timeout,
-    #[error("the mouse refused command {cmd:#04x} {arg:#04x} (status {status:#04x})")]
-    Status { cmd: u8, arg: u8, status: u8 },
-}
-
 impl From<Proto> for DeviceError {
     fn from(e: Proto) -> Self {
         match e {
@@ -84,8 +73,7 @@ impl From<Proto> for DeviceError {
 }
 
 pub struct Nightsword {
-    dev: HidDevice,
-    session: bool,
+    link: Link<Box<dyn Transport>>,
     /// What was last written, so unchanged settings aren't written again.
     last_dpi: Option<Vec<u8>>,
     last_light: Option<Vec<u8>>,
@@ -102,14 +90,7 @@ impl Nightsword {
                 && (d.usage() == COMMAND_USAGE || d.interface_number() == 1)
         })?;
         let dev = info.open_device(api).ok()?;
-        let mut me = Self {
-            dev,
-            session: false,
-            last_dpi: None,
-            last_light: None,
-            last_props: BTreeMap::new(),
-            battery: None,
-        };
+        let mut me = Self::with_transport(Box::new(dev));
         // Only claim the receiver if a Nightsword is paired to it.
         match me.get(MOUSE, P_PID) {
             Ok(pid) if pid == 0x2b1c => Some(me),
@@ -119,54 +100,20 @@ impl Nightsword {
         }
     }
 
+    fn with_transport(t: Box<dyn Transport>) -> Self {
+        Self {
+            link: Link::new(t),
+            last_dpi: None,
+            last_light: None,
+            last_props: BTreeMap::new(),
+            battery: None,
+        }
+    }
+
     // ---------- Transport ----------
 
     fn transact(&mut self, target: u8, cmd: u8, args: &[u8]) -> Result<[u8; 64], Proto> {
-        if !self.session {
-            self.open_session()?;
-        }
-        self.send(target, 0x01, cmd, args)
-    }
-
-    fn send(&mut self, target: u8, session: u8, cmd: u8, args: &[u8]) -> Result<[u8; 64], Proto> {
-        let mut out = [0u8; 65]; // byte 0 is the (absent) report id
-        out[1] = target;
-        out[2] = 0x01;
-        out[3] = session;
-        out[4] = cmd;
-        out[5..5 + args.len()].copy_from_slice(args);
-        self.dev.write(&out)?;
-
-        let deadline = Instant::now() + Duration::from_millis(800);
-        let mut buf = [0u8; 64];
-        while Instant::now() < deadline {
-            let n = self.dev.read_timeout(&mut buf, 100)?;
-            if n >= 5 && buf[0] == target && buf[3] == cmd {
-                if buf[4] != 0 {
-                    let arg = args.first().copied().unwrap_or(0);
-                    return Err(Proto::Status { cmd, arg, status: buf[4] });
-                }
-                return Ok(buf);
-            }
-        }
-        Err(Proto::Timeout)
-    }
-
-    /// Same order as Web Hub (capture 01): put the receiver in host mode,
-    /// open the session, then host mode again inside the session. Without
-    /// this the mouse refuses settings with status 0x03.
-    fn open_session(&mut self) -> Result<(), Proto> {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.subsec_nanos() ^ d.as_secs() as u32)
-            .unwrap_or(0x2c6754f4)
-            .to_le_bytes();
-        let host_mode = [P_MODE, 0x00, MODE_HOST as u8];
-        self.send(RECEIVER, 0x00, SET, &host_mode)?;
-        self.send(RECEIVER, 0x00, SESSION, &[0x01, nonce[0], nonce[1], nonce[2], nonce[3]])?;
-        self.send(RECEIVER, 0x01, SET, &host_mode)?;
-        self.session = true;
-        Ok(())
+        self.link.call(target, cmd, args)
     }
 
     fn set(&mut self, target: u8, prop: u8, value: u32) -> Result<(), Proto> {

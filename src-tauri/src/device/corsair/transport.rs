@@ -1,0 +1,274 @@
+//! Talking to the receiver and the mouse behind it.
+//!
+//! Every packet is `[target] 01 [session] [cmd] [args…]`. The receiver
+//! (target 0) and the mouse (target 1) each hand out their own session id
+//! in the handshake reply. A reply with status 03 means that session is
+//! gone; Web Hub then handshakes that target again and repeats the command
+//! (capture 16), and so does `Link`.
+
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+pub const RECEIVER: u8 = 0x00;
+pub const MOUSE: u8 = 0x01;
+
+const SESSION: u8 = 0x1b;
+const SET: u8 = 0x01;
+const P_MODE: u8 = 0x03;
+const MODE_HOST: u8 = 2;
+/// Reply status meaning "no valid session".
+const NO_SESSION: u8 = 0x03;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Proto {
+    #[error("USB: {0}")]
+    Hid(#[from] hidapi::HidError),
+    #[error("the mouse didn't answer (is it switched on and in range?)")]
+    Timeout,
+    #[error("the mouse refused command {cmd:#04x} {arg:#04x} (status {status:#04x})")]
+    Status { cmd: u8, arg: u8, status: u8 },
+}
+
+/// One HID report out, one in. `HidDevice` in the app, a script in tests.
+pub trait Transport: Send {
+    fn write(&mut self, report: &[u8; 65]) -> Result<(), Proto>;
+    fn read(&mut self, buf: &mut [u8; 64], timeout_ms: i32) -> Result<usize, Proto>;
+}
+
+impl Transport for hidapi::HidDevice {
+    fn write(&mut self, report: &[u8; 65]) -> Result<(), Proto> {
+        hidapi::HidDevice::write(self, report)?;
+        Ok(())
+    }
+
+    fn read(&mut self, buf: &mut [u8; 64], timeout_ms: i32) -> Result<usize, Proto> {
+        Ok(self.read_timeout(buf, timeout_ms)?)
+    }
+}
+
+pub struct Link<T: Transport> {
+    t: T,
+    sessions: [Option<u8>; 2],
+}
+
+impl<T: Transport> Link<T> {
+    pub fn new(t: T) -> Self {
+        Self { t, sessions: [None, None] }
+    }
+
+    /// Forget both sessions, e.g. after the receiver reset itself.
+    pub fn invalidate(&mut self) {
+        self.sessions = [None, None];
+    }
+
+    #[cfg(test)]
+    pub fn transport(&mut self) -> &mut T {
+        &mut self.t
+    }
+
+    /// Sends a command inside the target's session, opening or reopening the
+    /// session when needed.
+    pub fn call(&mut self, target: u8, cmd: u8, args: &[u8]) -> Result<[u8; 64], Proto> {
+        let session = match self.sessions[target as usize] {
+            Some(s) => s,
+            None => self.handshake(target)?,
+        };
+        match self.send(target, session, cmd, args) {
+            Err(Proto::Status { status: NO_SESSION, .. }) => {
+                let session = self.handshake(target)?;
+                self.send(target, session, cmd, args)
+            }
+            other => other,
+        }
+    }
+
+    /// Opens a session with `target` and returns its id. For the receiver,
+    /// Web Hub puts it in host mode before and after (capture 01).
+    fn handshake(&mut self, target: u8) -> Result<u8, Proto> {
+        self.sessions[target as usize] = None;
+        let host_mode = [P_MODE, 0x00, MODE_HOST];
+        if target == RECEIVER {
+            // Refused with status 03 when there's no session yet; that's fine.
+            let _ = self.send(RECEIVER, 0x00, SET, &host_mode);
+        }
+        let n = nonce();
+        let reply = self.send(target, 0x00, SESSION, &[0x01, n[0], n[1], n[2], n[3]])?;
+        let session = reply[9];
+        self.sessions[target as usize] = Some(session);
+        if target == RECEIVER {
+            self.send(RECEIVER, session, SET, &host_mode)?;
+        }
+        Ok(session)
+    }
+
+    fn send(&mut self, target: u8, session: u8, cmd: u8, args: &[u8]) -> Result<[u8; 64], Proto> {
+        let mut out = [0u8; 65]; // byte 0 is the (absent) report id
+        out[1] = target;
+        out[2] = 0x01;
+        out[3] = session;
+        out[4] = cmd;
+        out[5..5 + args.len()].copy_from_slice(args);
+        self.t.write(&out)?;
+
+        let deadline = Instant::now() + Duration::from_millis(800);
+        let mut buf = [0u8; 64];
+        while Instant::now() < deadline {
+            let n = self.t.read(&mut buf, 100)?;
+            if n >= 5 && buf[0] == target && buf[3] == cmd {
+                if buf[4] != 0 {
+                    let arg = args.first().copied().unwrap_or(0);
+                    return Err(Proto::Status { cmd, arg, status: buf[4] });
+                }
+                return Ok(buf);
+            }
+        }
+        Err(Proto::Timeout)
+    }
+}
+
+fn nonce() -> [u8; 4] {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() ^ d.as_secs() as u32)
+        .unwrap_or(0x2c6754f4)
+        .to_le_bytes()
+}
+
+#[cfg(test)]
+pub mod testing {
+    use std::collections::VecDeque;
+
+    use super::{Proto, Transport};
+
+    /// Answers each write with a reply made by `respond`, and records writes.
+    pub struct Scripted {
+        pub written: Vec<Vec<u8>>,
+        pending: VecDeque<[u8; 64]>,
+        respond: Box<dyn FnMut(&[u8]) -> Option<Vec<u8>> + Send>,
+    }
+
+    impl Scripted {
+        pub fn new(respond: impl FnMut(&[u8]) -> Option<Vec<u8>> + Send + 'static) -> Self {
+            Self { written: Vec::new(), pending: VecDeque::new(), respond: Box::new(respond) }
+        }
+
+        /// Replies taken in order; `None` means "no answer" (timeout).
+        pub fn queue(replies: Vec<Option<&str>>) -> Self {
+            let mut replies: VecDeque<Option<Vec<u8>>> = replies.into_iter().map(|r| r.map(hex)).collect();
+            Self::new(move |_| replies.pop_front().flatten())
+        }
+
+        /// Written reports without the report-id byte, trailing zeros trimmed.
+        pub fn sent(&self) -> Vec<String> {
+            self.written
+                .iter()
+                .map(|w| {
+                    let mut v = w.clone();
+                    while v.last() == Some(&0) {
+                        v.pop();
+                    }
+                    v.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ")
+                })
+                .collect()
+        }
+    }
+
+    impl Transport for Scripted {
+        fn write(&mut self, report: &[u8; 65]) -> Result<(), Proto> {
+            let packet = report[1..].to_vec();
+            if let Some(r) = (self.respond)(&packet) {
+                let mut buf = [0u8; 64];
+                buf[..r.len()].copy_from_slice(&r);
+                self.pending.push_back(buf);
+            }
+            self.written.push(packet);
+            Ok(())
+        }
+
+        fn read(&mut self, buf: &mut [u8; 64], _timeout_ms: i32) -> Result<usize, Proto> {
+            match self.pending.pop_front() {
+                Some(r) => {
+                    *buf = r;
+                    Ok(64)
+                }
+                None => Ok(0),
+            }
+        }
+    }
+
+    pub fn hex(s: &str) -> Vec<u8> {
+        s.split_whitespace().map(|b| u8::from_str_radix(b, 16).unwrap()).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::Scripted;
+    use super::*;
+
+    #[test]
+    fn handshake_uses_session_from_reply() {
+        let t = Scripted::queue(vec![Some("01 00 00 1b 00 7c 51 47 f2 02"), Some("01 00 02 02 00 da 02")]);
+        let mut link = Link::new(t);
+        link.call(MOUSE, 0x02, &[0x0f]).unwrap();
+        let sent = link.transport().sent();
+        assert_eq!(sent.len(), 2);
+        assert!(sent[0].starts_with("01 01 00 1b 01"));
+        assert_eq!(sent[1], "01 01 02 02 0f");
+    }
+
+    #[test]
+    fn status_03_rehandshakes_and_retries() {
+        let t = Scripted::queue(vec![
+            Some("01 00 00 1b 00 11 22 33 44 01"),
+            Some("01 00 01 01 03"),
+            Some("01 00 00 1b 00 11 22 33 44 02"),
+            Some("01 00 02 01 00"),
+        ]);
+        let mut link = Link::new(t);
+        link.call(MOUSE, 0x01, &[0x03, 0x00, 0x01]).unwrap();
+        let sent = link.transport().sent();
+        assert_eq!(sent[1], "01 01 01 01 03 00 01");
+        assert!(sent[2].starts_with("01 01 00 1b 01"));
+        assert_eq!(sent[3], "01 01 02 01 03 00 01");
+    }
+
+    #[test]
+    fn second_status_03_is_an_error() {
+        let t = Scripted::queue(vec![
+            Some("01 00 00 1b 00 11 22 33 44 01"),
+            Some("01 00 01 01 03"),
+            Some("01 00 00 1b 00 11 22 33 44 02"),
+            Some("01 00 02 01 03"),
+        ]);
+        let mut link = Link::new(t);
+        let r = link.call(MOUSE, 0x01, &[0x03, 0x00, 0x01]);
+        assert!(matches!(r, Err(Proto::Status { status: 0x03, .. })));
+    }
+
+    #[test]
+    fn receiver_handshake_sets_host_mode_around_it() {
+        let t = Scripted::queue(vec![
+            Some("00 00 00 01 03"),
+            Some("00 00 00 1b 00 11 22 33 44 01"),
+            Some("00 00 01 01 00"),
+            Some("00 00 01 02 00 04"),
+        ]);
+        let mut link = Link::new(t);
+        link.call(RECEIVER, 0x02, &[0x01]).unwrap();
+        let sent = link.transport().sent();
+        assert_eq!(sent[0], "00 01 00 01 03 00 02");
+        assert!(sent[1].starts_with("00 01 00 1b 01"));
+        assert_eq!(sent[2], "00 01 01 01 03 00 02");
+        assert_eq!(sent[3], "00 01 01 02 01");
+    }
+}
+
+impl Transport for Box<dyn Transport> {
+    fn write(&mut self, report: &[u8; 65]) -> Result<(), Proto> {
+        (**self).write(report)
+    }
+
+    fn read(&mut self, buf: &mut [u8; 64], timeout_ms: i32) -> Result<usize, Proto> {
+        (**self).read(buf, timeout_ms)
+    }
+}
