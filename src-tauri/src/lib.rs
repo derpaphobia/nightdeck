@@ -103,13 +103,20 @@ fn import_from_mouse(app: &AppHandle) {
 
 /// The Stream Deck button's own event on the receiver. Used unless a
 /// different trigger was recorded in the Lab.
+/// How long after the Stream Deck button's release the deck opens, so the
+/// mouse's own key releases reach the game first (capture 15: ~3 ms).
+const DECK_BUTTON_DELAY: Duration = Duration::from_millis(150);
+
 fn builtin_trigger() -> ReportTrigger {
     ReportTrigger {
         vid: device::CORSAIR_VID,
         pid: device::corsair::RECEIVER_PID,
         usage_page: device::corsair::VENDOR_PAGE,
         usage: Some(device::corsair::EVENT_USAGE),
-        prefix: "01 00 00 02 00 04".into(),
+        // The release, not the press: the mouse types Ctrl+Alt+F12 while the
+        // button is down, and a game that loses focus before the keys go up
+        // keeps thinking Ctrl and Alt are held.
+        prefix: "01 00 00 02 00 00".into(),
     }
 }
 
@@ -565,6 +572,7 @@ fn restart_trigger(app: &AppHandle, trigger: Option<ReportTrigger>) {
     let t = trigger.unwrap_or_else(builtin_trigger);
     let handle = app.clone();
     *slot = Some(lab::watch_trigger(state.api.clone(), t, move || {
+        std::thread::sleep(DECK_BUTTON_DELAY);
         let h = handle.clone();
         let _ = handle.run_on_main_thread(move || deck_button_pressed(&h));
     }));
@@ -769,4 +777,18 @@ pub fn run() {
                 app.state::<AppState>().device.lock().release();
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builtin_trigger_fires_on_release() {
+        // Press is 01 00 00 02 00 04, release 01 00 00 02 00 00 (capture 15).
+        // The mouse only lets go of Ctrl+Alt+F12 on release; taking focus
+        // before that leaves games thinking Ctrl and Alt are held.
+        assert_eq!(builtin_trigger().prefix, "01 00 00 02 00 00");
+        assert!(DECK_BUTTON_DELAY >= Duration::from_millis(100));
+    }
 }

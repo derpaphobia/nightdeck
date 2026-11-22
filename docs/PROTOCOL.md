@@ -143,5 +143,5 @@ Buttons bound to a Nightdeck action (next profile, open deck, deck actions) are 
 
 The Stream Deck button does two things when pressed:
 
-1. Sends `01 00 00 02 00 04` on interface 2 (and `01 00 00 02 00 00` on release). Nightdeck uses this to open the deck.
+1. Sends `01 00 00 02 00 04` on interface 2 (and `01 00 00 02 00 00` on release). Nightdeck opens the deck 150 ms after the **release**: the mouse holds Ctrl+Alt down until then, and taking focus earlier left games thinking Ctrl and Alt were still held (keys stopped working after a double press).
 2. Types **Ctrl + Alt + F12** on the keyboard interface (its onboard action, file `6d68`). That's what Elgato's software listens for.
