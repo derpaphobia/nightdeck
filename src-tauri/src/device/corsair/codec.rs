@@ -177,6 +177,119 @@ pub fn polling_hz(value: u32) -> Option<u32> {
     POLLING_RATES.get((value as usize).checked_sub(1)?).copied()
 }
 
+// ---------- Buttons ----------
+
+/// What a button does on the mouse itself. Files are
+/// `6e 07 [type] [sub] 00 00 00 00 [data]` (captures 11, 12, 16).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OnboardAction {
+    /// 1 left, 2 right, 3 middle, 4 back, 5 forward.
+    Mouse(u8),
+    /// HID usages; modifiers are 0xe0–0xe7.
+    Keys { modifiers: Vec<u8>, key: u8 },
+    /// 1 and 2 are DPI down/up (which is which is unconfirmed), 6 cycle, 3 sniper.
+    Dpi(u8),
+    /// The factory actions of the profile and DPI buttons (`04 01 …`).
+    Factory { sub: u8, value: u8 },
+}
+
+const ACTION_MAGIC: [u8; 2] = [0x6e, 0x07];
+
+pub fn action_file(a: &OnboardAction) -> Vec<u8> {
+    let (kind, sub, data): (u8, u8, Vec<u8>) = match a {
+        OnboardAction::Mouse(n) => (0x02, 0, vec![*n]),
+        OnboardAction::Keys { modifiers, key } => {
+            let mut d = vec![modifiers.len() as u8 + 1];
+            d.extend_from_slice(modifiers);
+            d.push(*key);
+            (0x01, 0, d)
+        }
+        OnboardAction::Dpi(v) => (0x04, 0, vec![*v]),
+        OnboardAction::Factory { sub, value } => (0x04, *sub, vec![*value]),
+    };
+    let mut f = vec![ACTION_MAGIC[0], ACTION_MAGIC[1], kind, sub, 0, 0, 0, 0];
+    f.extend_from_slice(&data);
+    f
+}
+
+pub fn parse_action(file: &[u8]) -> Option<OnboardAction> {
+    if file.get(..2)? != ACTION_MAGIC {
+        return None;
+    }
+    let (kind, sub, data) = (*file.get(2)?, *file.get(3)?, file.get(8..)?);
+    match (kind, sub) {
+        (0x02, _) => Some(OnboardAction::Mouse(*data.first()?)),
+        (0x01, _) => {
+            let count = *data.first()? as usize;
+            let keys = data.get(1..1 + count)?;
+            let (key, modifiers) = keys.split_last()?;
+            Some(OnboardAction::Keys { modifiers: modifiers.to_vec(), key: *key })
+        }
+        (0x04, 0) => Some(OnboardAction::Dpi(*data.first()?)),
+        (0x04, sub) => Some(OnboardAction::Factory { sub, value: *data.first()? }),
+        _ => None,
+    }
+}
+
+/// The byte after the action id in a buttons-file entry. Its meaning is
+/// unknown; these are the values Web Hub wrote (see the design doc's table).
+pub fn entry_flag(a: &OnboardAction) -> u8 {
+    match a {
+        OnboardAction::Keys { modifiers, .. } if modifiers.is_empty() => 0x41,
+        OnboardAction::Factory { .. } => 0x01,
+        _ => 0x61,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ButtonEntry {
+    pub button: u8,
+    pub action: u16,
+    pub flag: u8,
+}
+
+/// Buttons file: `3d ac 00 00`, then `[button] 01 00 00 [action u16] [flag] 00`.
+pub fn parse_buttons(file: &[u8]) -> Vec<ButtonEntry> {
+    file.get(4..)
+        .unwrap_or_default()
+        .chunks_exact(8)
+        .map(|e| ButtonEntry { button: e[0], action: u16::from_le_bytes([e[4], e[5]]), flag: e[6] })
+        .collect()
+}
+
+/// Sets, adds (at the end) or removes the entry for `button`.
+pub fn patch_buttons(mut file: Vec<u8>, button: u8, entry: Option<(u16, u8)>) -> Vec<u8> {
+    let at = (4..file.len()).step_by(8).find(|&i| i + 8 <= file.len() && file[i] == button);
+    match (at, entry) {
+        (Some(i), Some((action, flag))) => {
+            file[i + 4..i + 6].copy_from_slice(&action.to_le_bytes());
+            file[i + 6] = flag;
+        }
+        (None, Some((action, flag))) => {
+            let [lo, hi] = action.to_le_bytes();
+            file.extend_from_slice(&[button, 0x01, 0x00, 0x00, lo, hi, flag, 0x00]);
+        }
+        (Some(i), None) => {
+            file.drain(i..i + 8);
+        }
+        (None, None) => {}
+    }
+    file
+}
+
+/// Flags file: `af 0b`, then per button id `01` = native, `00` = has an entry.
+pub fn patch_flags(mut file: Vec<u8>, button: u8, native: bool) -> Vec<u8> {
+    if let Some(b) = file.get_mut(2 + button as usize) {
+        *b = native as u8;
+    }
+    file
+}
+
+/// The lowest file id above the first profile header that nothing uses.
+pub fn free_resource_id(used: &std::collections::BTreeSet<u16>) -> u16 {
+    (0x6d61..).find(|id| !used.contains(id)).unwrap_or(0xffff)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -303,5 +416,102 @@ mod tests {
         assert_eq!(polling_value(300), None);
         assert_eq!(polling_hz(4), Some(1000));
         assert_eq!(polling_hz(0), None);
+    }
+
+    // ---------- Buttons (captures 11 and 16) ----------
+
+    // Buttons file 0x6d70 read in capture 16 (frame 12849).
+    const BUTTONS_16: &str = "3d ac 00 00 07 01 00 00 6a 6d 01 00 08 01 00 00 6b 6d 01 00 09 01 00 00 6c 6d 01 00 0a 01 00 00 6d 6d 61 00";
+    // Buttons file 0x6d61 read in capture 11 (frame 53).
+    const BUTTONS_11: &str = "3d ac 00 00 07 01 00 00 65 6d 61 00 08 01 00 00 66 6d 01 00 09 01 00 00 67 6d 01 00 0a 01 00 00 68 6d 61 00";
+    const FLAGS: &str = "af 0b 01 01 01 01 01 01 01 00 00 00 00";
+
+    fn check(a: OnboardAction, file: &str, flag: u8) {
+        assert_eq!(action_file(&a), hex(file), "{a:?}");
+        assert_eq!(entry_flag(&a), flag, "{a:?}");
+        assert_eq!(parse_action(&hex(file)), Some(a));
+    }
+
+    #[test]
+    fn mouse_button_actions() {
+        // Capture 16 frames 13439, 17325, 20761, 23963, 27571.
+        for n in 1..=5u8 {
+            check(OnboardAction::Mouse(n), &format!("6e 07 02 00 00 00 00 00 {n:02x}"), 0x61);
+        }
+    }
+
+    #[test]
+    fn key_b_action() {
+        // Frame 32393; the buttons entry got flag 41 (frame 32577).
+        check(OnboardAction::Keys { modifiers: vec![], key: 0x05 }, "6e 07 01 00 00 00 00 00 01 05", 0x41);
+    }
+
+    #[test]
+    fn ctrl_b_action() {
+        // Frame 41267.
+        check(OnboardAction::Keys { modifiers: vec![0xe0], key: 0x05 }, "6e 07 01 00 00 00 00 00 02 e0 05", 0x61);
+    }
+
+    #[test]
+    fn dpi_actions() {
+        // Frames 48189 (up), 51797 (down), 55191 (cycle), 59981 (sniper).
+        for v in [2u8, 1, 6, 3] {
+            check(OnboardAction::Dpi(v), &format!("6e 07 04 00 00 00 00 00 {v:02x}"), 0x61);
+        }
+    }
+
+    #[test]
+    fn factory_profile_button() {
+        check(OnboardAction::Factory { sub: 1, value: 8 }, "6e 07 04 01 00 00 00 00 08", 0x01);
+    }
+
+    #[test]
+    fn stream_deck_factory_action_parses() {
+        let a = parse_action(&hex("6e 07 01 00 00 00 00 00 03 e0 e2 45"));
+        assert_eq!(a, Some(OnboardAction::Keys { modifiers: vec![0xe0, 0xe2], key: 0x45 }));
+        assert_eq!(parse_action(&hex("3d ac 00 00")), None);
+    }
+
+    #[test]
+    fn parses_buttons_file() {
+        let e = parse_buttons(&hex(BUTTONS_16));
+        assert_eq!(e.len(), 4);
+        assert_eq!(e[0], ButtonEntry { button: 7, action: 0x6d6a, flag: 0x01 });
+        assert_eq!(e[3], ButtonEntry { button: 10, action: 0x6d6d, flag: 0x61 });
+    }
+
+    #[test]
+    fn buttons_update_existing_entry() {
+        // Frame 32577: the profile button's entry gets flag 41 for key B.
+        let out = patch_buttons(hex(BUTTONS_16), 7, Some((0x6d6a, 0x41)));
+        assert_eq!(out, hex("3d ac 00 00 07 01 00 00 6a 6d 41 00 08 01 00 00 6b 6d 01 00 09 01 00 00 6c 6d 01 00 0a 01 00 00 6d 6d 61 00"));
+    }
+
+    #[test]
+    fn buttons_append_entry() {
+        // Capture 11 frame 407: button 5 → new action file 0x6d73.
+        let out = patch_buttons(hex(BUTTONS_11), 5, Some((0x6d73, 0x41)));
+        assert_eq!(out, hex(&format!("{BUTTONS_11} 05 01 00 00 73 6d 41 00")));
+    }
+
+    #[test]
+    fn buttons_drop_entry() {
+        let with = hex(&format!("{BUTTONS_11} 05 01 00 00 73 6d 41 00"));
+        assert_eq!(patch_buttons(with, 5, None), hex(BUTTONS_11));
+    }
+
+    #[test]
+    fn flags_remap_button_5() {
+        // Capture 11 frame 387.
+        assert_eq!(patch_flags(hex(FLAGS), 5, false), hex("af 0b 01 01 01 01 01 00 01 00 00 00 00"));
+        assert_eq!(patch_flags(hex("af 0b 01 01 01 01 01 00 01 00 00 00 00"), 5, true), hex(FLAGS));
+    }
+
+    #[test]
+    fn free_id_skips_used() {
+        let used: std::collections::BTreeSet<u16> = (0x6d60..=0x6d72).chain([0x6eee]).collect();
+        assert_eq!(free_resource_id(&used), 0x6d73);
+        let gap: std::collections::BTreeSet<u16> = [0x6d60, 0x6d61, 0x6d63].into();
+        assert_eq!(free_resource_id(&gap), 0x6d62);
     }
 }

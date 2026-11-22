@@ -10,6 +10,7 @@ pub mod codec;
 #[cfg(test)]
 mod fake;
 mod files;
+mod hid_keys;
 pub mod transport;
 
 use std::{
