@@ -21,6 +21,9 @@ class AppModel {
   tab = $state<Tab>(TABS.includes(location.hash.slice(1) as Tab) ? (location.hash.slice(1) as Tab) : "performance");
   selectedButton = $state("forward");
   save = $state<SaveState>({ kind: "idle" });
+  /** Name of the profile a button or a game just switched to, for a few seconds. */
+  switched = $state("");
+  #switchedTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** The profile being edited is always the active one. */
   profile = $derived<Profile | null>(
@@ -56,6 +59,9 @@ class AppModel {
       // Save pending edits to the old profile before following the switch.
       if (this.save.kind === "saving") await this.flush();
       this.store.activeProfile = id;
+      this.switched = this.store.profiles.find((p) => p.id === id)?.name ?? "";
+      clearTimeout(this.#switchedTimer);
+      this.#switchedTimer = setTimeout(() => (this.switched = ""), 4000);
     });
     on("store-changed", async () => {
       // The backend copied the mouse's own settings in; show them.

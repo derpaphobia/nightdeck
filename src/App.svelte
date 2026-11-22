@@ -71,6 +71,7 @@
   <div class="shell" style:--accent={app.accent.accent} style:--on-accent={app.accent.onAccent}>
     <aside class="rail">
       <div class="profiles">
+        <p class="plabel" id="profile-label">Active profile</p>
         {#if renaming}
           <!-- svelte-ignore a11y_autofocus -->
           <input
@@ -87,7 +88,7 @@
         {:else}
           <select
             class="picker"
-            aria-label="Profile"
+            aria-labelledby="profile-label"
             value={app.store.activeProfile}
             onchange={(e) => app.switchProfile(e.currentTarget.value)}
           >
@@ -161,7 +162,9 @@
 
       {#if version}<p class="version">Nightdeck {version}</p>{/if}
       <p class="status" aria-live="polite">
-        {#if app.save.kind === "saving"}
+        {#if app.switched}
+          Switched to {app.switched}
+        {:else if app.save.kind === "saving"}
           Saving…
         {:else if app.save.kind === "saved"}
           {app.save.pending ? "Saved in Nightdeck" : device?.connection === "simulated" ? "Saved" : "Saved to the mouse"}
@@ -223,6 +226,11 @@
   .profiles {
     display: grid;
     gap: 4px;
+  }
+
+  .plabel {
+    font-size: var(--t-sm);
+    color: var(--fog);
   }
 
   .picker,

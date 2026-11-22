@@ -1,4 +1,5 @@
 mod actions;
+mod deck_focus;
 mod device;
 mod foreground;
 mod polling;
@@ -338,8 +339,6 @@ fn refresh_device(app: AppHandle, state: State<AppState>) -> DeviceInfo {
         *dev = found;
     }
     let info = dev.info();
-    // The mouse's own DPI buttons change the stage; follow them.
-    let stage = if info.connection == Connection::Simulated { None } else { dev.dpi_stage() };
     drop(api);
     drop(dev);
     if current.connection == Connection::Simulated && info.connection != Connection::Simulated {
@@ -348,15 +347,32 @@ fn refresh_device(app: AppHandle, state: State<AppState>) -> DeviceInfo {
         let profile = state.store.lock().active().clone();
         apply_profile(&state, &profile);
     }
-    if let Some(stage) = stage {
+    info
+}
+
+/// How often Nightdeck asks the mouse which DPI stage it's on, to follow
+/// the mouse's own DPI buttons. Reading doesn't touch the mouse's memory.
+const DPI_STAGE_CHECK: Duration = Duration::from_secs(1);
+
+fn spawn_dpi_stage_follower(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(DPI_STAGE_CHECK);
+        let state = app.state::<AppState>();
+        // Busy saving or reconnecting: try again next time.
+        let Some(mut dev) = state.device.try_lock() else { continue };
+        if dev.connection() == Connection::Simulated {
+            continue;
+        }
+        let stage = dev.dpi_stage();
+        drop(dev);
+        let Some(stage) = stage else { continue };
         let mut store = state.store.lock();
         if store.sync_dpi_stage(stage) {
             let _ = save(&state, &store);
             drop(store);
             let _ = app.emit("store-changed", ());
         }
-    }
-    info
+    });
 }
 
 // ---------- Polling rate ----------
@@ -510,7 +526,7 @@ fn toggle_deck(app: &AppHandle) {
     }
     let Some(win) = app.get_webview_window("deck") else { return };
     if win.is_visible().unwrap_or(false) {
-        let _ = win.hide();
+        deck_focus::hide(&win);
         return;
     }
     // Open on the monitor the cursor is on, centred.
@@ -527,13 +543,12 @@ fn toggle_deck(app: &AppHandle) {
         let _ = win.center();
     }
     let _ = win.emit("deck-opened", ());
-    let _ = win.show();
-    let _ = win.set_focus();
+    deck_focus::show(&win);
 }
 
 fn hide_deck(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("deck") {
-        let _ = win.hide();
+        deck_focus::hide(&win);
     }
 }
 
@@ -693,6 +708,7 @@ pub fn run() {
             restart_trigger(&handle, settings.deck_trigger);
             spawn_app_watcher(handle.clone());
             polling::spawn_polling_watcher(handle.clone(), change_polling);
+            spawn_dpi_stage_follower(handle.clone());
             {
                 let h = handle.clone();
                 std::thread::spawn(move || {
@@ -787,7 +803,8 @@ mod tests {
     fn builtin_trigger_fires_on_release() {
         // Press is 01 00 00 02 00 04, release 01 00 00 02 00 00 (capture 15).
         // The mouse only lets go of Ctrl+Alt+F12 on release; taking focus
-        // before that leaves games thinking Ctrl and Alt are held.
+        // before that leaves games thinking Ctrl and Alt are held. (The deck
+        // also never fakes an Alt press to take focus: see deck_focus.rs.)
         assert_eq!(builtin_trigger().prefix, "01 00 00 02 00 00");
         assert!(DECK_BUTTON_DELAY >= Duration::from_millis(100));
     }
