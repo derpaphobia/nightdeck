@@ -739,6 +739,12 @@ pub fn run() {
             link_app,
             unlink_app,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Nightdeck");
+        .build(tauri::generate_context!())
+        .expect("error while starting Nightdeck")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                // Leave the mouse working on its own, as if Nightdeck was never there.
+                app.state::<AppState>().device.lock().release();
+            }
+        });
 }

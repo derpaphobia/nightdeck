@@ -1,6 +1,6 @@
 # Nightsword v2 protocol notes
 
-Decoded from Corsair Web Hub USB captures on 2026-11-20 (receiver firmware as shipped). Everything here was seen in the captures unless it's marked **unverified**.
+Decoded from Corsair Web Hub USB captures on 2026-11-20 and 2026-11-22 (capture 16: remaps and polling). Everything here was seen in the captures unless it's marked **unverified**.
 
 ## Devices and interfaces
 
@@ -27,7 +27,7 @@ Host → device (interface 1, 64 bytes, zero padded):
 ```
 
 - `target`: `00` = receiver, `01` = the mouse (forwarded over radio)
-- `session`: `00` only for the very first handshake, `01` afterwards
+- `session`: `00` for the handshake, then the id the handshake reply gave. The receiver and the mouse each have their own session (Web Hub saw ids 01, 02, 03)
 
 Device → host:
 
@@ -35,13 +35,13 @@ Device → host:
 [target] 00 01 [cmd] [status] [data…]
 ```
 
-`status` `00` is OK. `05` is an error (e.g. "property not supported").
+`status` `00` is OK. `05` is an error (e.g. "property not supported"). `03` means "no valid session": handshake that target again and repeat the command (Web Hub does exactly this, capture 16). This was the "refused command 0x01 (status 0x03)" error in 0.1.1.
 
 ## Commands
 
 | cmd | Args | Meaning |
 |---|---|---|
-| `1b` | `01` + 4 random bytes | Session handshake (echoed back with a trailing `01`) |
+| `1b` | `01` + 4 random bytes | Session handshake, per target. The reply echoes the bytes and adds the session id (reply byte 9) |
 | `01` | `prop 00 value(LE)` | Set property |
 | `02` | `prop` | Get property → `status value(LE)` |
 | `0d` | `handle res_lo res_hi` | Open file (resource id) |
@@ -57,7 +57,7 @@ Device → host:
 
 | Prop | Values |
 |---|---|
-| `03` (target 0) | Receiver control mode. Web Hub sets it to 2 before the session handshake and again right after, and leaves it there. Without it the mouse answers settings with status `03` |
+| `03` (target 0) | Receiver control mode. Web Hub sets it to 2 before the receiver handshake and again right after, and before a polling change. Nightdeck sets it back to 1 on quit |
 | `03` | Control mode: `1` = mouse runs on its own (onboard), `2` = host is changing things. Web Hub sets 2 before a change and 1 after |
 | `02` | Brightness, 0–1000 |
 | `06` | Lift-off distance: 2 = Low, 4 = High (capture 07). Medium is **assumed** to be 3 |
@@ -66,19 +66,26 @@ Device → host:
 | `10` | Battery state (2 seen while running on battery) |
 | `11` / `12` | VID / PID |
 | `4f` | Current DPI stage (0-based) |
-| `01` (target 0) | Polling rate. Reads 4 at 1000 Hz. **Set command not captured yet** (capture 06 only had events) |
+| `01` (target 0) | Polling rate: 1 = 125, 2 = 250, 3 = 500, 4 = 1000, 5 = 2000, 6 = 4000, 7 = 8000 Hz (1, 3, 4, 5 seen in capture 16). Web Hub sets mouse host mode, receiver host mode, then this. The receiver answers OK, drops off USB and comes back ~5 s later with both sessions gone. Capture 06 missed the command because it was filtered by device address |
+| `6e` | Active onboard profile, 0-based index into file `6eee` (read 0 on 2026-11-20, 1 on 2026-11-22). **Very likely**; not seen changing in a capture |
 | `36` (target 0) | Link state, pushed as an event (2 = mouse connected) |
 
 ## Files
 
+File ids are **not fixed**: they hang off the active onboard profile. Resolve them every time (`src-tauri/src/device/corsair/files.rs`, `ProfileTree`): prop `6e` → index into `6eee` → that profile's header → its files.
+
 | Resource | Contents |
 |---|---|
-| `6d60` | Profile header: `1e f1`, u32 unix time of last change, list of resource ids, name length, name ("NIGHTSWORD v2 WRL Default Profile 1"). Web Hub rewrites the timestamp after every change |
-| `6d62` | DPI and stage colours, see below |
-| `6d63` | Lighting index: `69 6c 01 00 08 00 6e 6d` (points to `6d6e`) |
-| `6d6e` | Lighting effect, see below |
-| `6d61` | Button map: `3d ac 00 00`, then 8-byte entries `[button] 01 00 00 [action res u16] [flags] 00` |
-| `6d64`, `6eee`, `6d65`–`6d68`, `6d73`, `6d74` | Button actions. **Not implemented yet** |
+| `6eee` | Onboard profile list. One entry per profile: `[header id u16] [count u16]` then `count` file ids. Seen: `60 6d 00 00 69 6d 00 00` (profiles `6d60`, `6d69`). With a key combination (Ctrl+B) on a button of profile `6d69` it became `60 6d 00 00 69 6d 01 00 6a 6d`, and went back on the next remap. Two combinations at once: **not captured yet** |
+| Header (`6d60`, `6d69`) | `1e f1 [u32 unix time] [buttons file] [DPI file] 00 00 [lighting index] [flags file] …zeros… [name length u16 at byte 30] [name]`. Web Hub rewrites the time after every change |
+| DPI file (`6d62`, `6d72`) | DPI and stage colours, see below |
+| Lighting index (`6d63`, `6d6f`) | `69 6c 01 00 08 00 [effect file id]` (profile 0 points to `6d6e`) |
+| Lighting effect (`6d6e`, …) | See below |
+| Buttons file (`6d61`, `6d70`) | `3d ac 00 00`, then 8-byte entries `[button] 01 00 00 [action file u16] [flag] 00`. Flag meaning unknown; Web Hub writes `41` for a single key, `61` for mouse buttons, key combinations and custom DPI actions, `01` for the factory DPI/profile actions |
+| Flags file (`6d64`, `6d71`) | `af 0b`, then one byte per button id 0–10: `01` = native function, `00` = has an entry in the buttons file |
+| Action files (`6d65`–`6d68`, `6d6a`–`6d6d`, new ones like `6d73`) | See "Button actions" |
+
+Profile `6d60` uses `6d61`/`6d62`/`6d63`/`6d64` and actions `6d65`–`6d68`; profile `6d69` uses `6d70`/`6d72`/`6d6f`/`6d71` and actions `6d6a`–`6d6d`. A new action file gets the lowest id nothing in either tree uses (Web Hub picked `6d73`, then `6d74`).
 
 ### `6d62`: DPI
 
@@ -110,7 +117,29 @@ Speed and direction are probably in the bytes after the effect id. **Unverified.
 
 ## Buttons
 
-Button ids in `6d61`: `05` = front side button (seen in remap captures), `07`, `08`, `09` = profile / DPI up / DPI down (DPI-type actions), `0a` = Stream Deck button.
+Button ids: `05` = front side button (captures 11/12), `07` = profile, `08` = DPI up, `09` = DPI down, `0a` = Stream Deck button. Ids `00`–`04` and `06` are left, right, middle, the two tilts and the back side button, but **which is which is unconfirmed** (Nightdeck guesses 0 left, 1 right, 2 middle, 3 tilt left, 4 tilt right, 6 side back; check on the mouse).
+
+### Button actions
+
+Action file: `6e 07 [type] [sub] 00 00 00 00 [data]` (capture 16, profile button set to each in turn).
+
+| Type sub | Data | Meaning |
+|---|---|---|
+| `02 00` | `01`–`05` | Mouse button: left, right, middle, back, forward |
+| `01 00` | `[count] [HID usages…]` | Keys, modifiers first as `e0`–`e7`. B = `01 05`, Ctrl+B = `02 e0 05`, Ctrl+Alt+F12 = `03 e0 e2 45` |
+| `04 00` | `02` / `01` / `06` / `03` | DPI up / down / cycle / sniper, in the order Web Hub listed them. **Up vs down unconfirmed on the mouse** |
+| `04 01` | `08` | Factory profile button: switch onboard profile |
+| `04 01` | `01` / `02` | Factory DPI buttons (ids 8 / 9) |
+
+Web Hub has no "off" action.
+
+### Writing a remap
+
+Inside mouse host mode, Web Hub writes: the action file, `6eee`, the flags file, the buttons file, then the header with a new time. Restoring a native button also deletes its action file (`0c lo hi`); in capture 11 the delete was answered by a fresh mouse handshake and repeated. Nightdeck writes only the files that changed and deletes last.
+
+### Nightdeck actions
+
+Buttons bound to a Nightdeck action (next profile, open deck, deck actions) are written to type F13–F21 (HID `68`–`70`), one key per button: right F13, middle F14, tilt left F15, tilt right F16, side front F17, side back F18, profile F19, DPI up F20, DPI down F21. Nightdeck registers those keys as global shortcuts.
 
 The Stream Deck button does two things when pressed:
 

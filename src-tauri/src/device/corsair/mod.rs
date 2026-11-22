@@ -284,6 +284,11 @@ impl Backend for Nightsword {
         true
     }
 
+    fn release(&mut self) {
+        let _ = self.set(MOUSE, P_MODE, MODE_ONBOARD);
+        let _ = self.set(RECEIVER, P_MODE, MODE_ONBOARD);
+    }
+
     fn polling(&mut self) -> Option<u32> {
         polling_hz(self.get(RECEIVER, P_POLLING).ok()?)
     }
@@ -363,5 +368,17 @@ mod tests {
         let state = fake::capture_16();
         state.lock().unwrap().props.insert((0, 0x01), 4);
         assert_eq!(mouse(&state).polling(), Some(1000));
+    }
+
+    #[test]
+    fn release_returns_both_to_onboard() {
+        let state = fake::capture_16();
+        let mut m = mouse(&state);
+        m.release();
+        let s = state.lock().unwrap();
+        let n = s.sets.len();
+        // Opening the receiver session sets host mode first; onboard comes last.
+        assert_eq!(s.sets[n - 1], (0, 0x03, 1));
+        assert!(s.sets.contains(&(1, 0x03, 1)));
     }
 }

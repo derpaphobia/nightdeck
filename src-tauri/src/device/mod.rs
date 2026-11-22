@@ -88,6 +88,8 @@ pub trait Backend: Send {
     }
     /// Changes the polling rate. On the real receiver this resets it, so the
     /// backend has to be found again afterwards (see `reconnect`).
+    /// Hands the mouse and the receiver back to onboard mode, on quit.
+    fn release(&mut self) {}
     fn set_polling(&mut self, _hz: u32) -> Result<(), DeviceError> {
         Err(DeviceError::ProtocolPending)
     }
