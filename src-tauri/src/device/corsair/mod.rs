@@ -225,21 +225,7 @@ impl Backend for Nightsword {
             }
             Ok(())
         })?;
-        // Polling rate: the set command still needs a capture (see PROTOCOL.md).
-        // Report "pending" only if it differs from what the receiver has.
-        let polling_index = |hz: u32| match hz {
-            125 => 1,
-            250 => 2,
-            500 => 3,
-            1000 => 4,
-            2000 => 5,
-            4000 => 6,
-            _ => 7,
-        };
-        match self.get(RECEIVER, 0x01) {
-            Ok(v) if v == polling_index(p.polling_hz) => Ok(()),
-            _ => Err(DeviceError::PartlyPending("polling rate".into())),
-        }
+        Ok(())
     }
 
     fn apply_lighting(&mut self, l: &Lighting) -> Result<(), DeviceError> {

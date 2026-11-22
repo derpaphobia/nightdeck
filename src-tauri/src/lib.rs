@@ -486,6 +486,8 @@ fn deck_button_pressed(app: &AppHandle) {
     let action = match binding {
         Binding::Default | Binding::OpenDeck => return toggle_deck(app),
         Binding::Disabled => return,
+        // Wired up with the F13–F21 keys (plan task 8).
+        Binding::NextProfile => return,
         Binding::Action { action } => action,
         Binding::Hotkey { keys } => Action::Hotkey { keys },
         Binding::Mouse { button } => {

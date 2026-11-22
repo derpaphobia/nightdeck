@@ -136,7 +136,7 @@
         </div>
         <div>
           <dt>Polling</dt>
-          <dd>{profile.performance.pollingHz} Hz</dd>
+          <dd>{profile.performance.pollingHz ?? app.store.settings.pollingHz} Hz</dd>
         </div>
         {#if device?.battery}
           <div>

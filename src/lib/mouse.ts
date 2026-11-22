@@ -96,6 +96,8 @@ export function describeBinding(id: string, b: Binding | undefined, profiles: Pr
       return `${b.button[0].toUpperCase()}${b.button.slice(1)} click`;
     case "hotkey":
       return keysLabel(b.keys);
+    case "nextProfile":
+      return "Next Nightdeck profile";
     case "dpiCycle":
       return "Next DPI stage";
     case "dpiShift":

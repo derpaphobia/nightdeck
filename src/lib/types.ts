@@ -32,7 +32,8 @@ export interface Performance {
   dpiStages: DpiStage[];
   activeStage: number;
   sniperDpi: number;
-  pollingHz: number;
+  /** Polling rate while a program linked to this profile runs. null = same as normal. */
+  pollingHz: number | null;
   liftOff: LiftOff;
   angleSnap: boolean;
 }
@@ -54,6 +55,7 @@ export type Binding =
   | { type: "mouse"; button: string }
   | { type: "hotkey"; keys: string[] }
   | { type: "dpiCycle" }
+  | { type: "nextProfile" }
   | { type: "dpiShift"; dpi: number }
   | { type: "openDeck" }
   | { type: "action"; action: Action };
@@ -105,6 +107,8 @@ export interface Settings {
   /** Profile used when no linked app is in front. null = the first profile. */
   fallbackProfile: string | null;
   mouseImported: boolean;
+  /** The normal polling rate. */
+  pollingHz: number;
 }
 
 export interface Store {

@@ -89,12 +89,12 @@ export function defaultProfile(id: string, name: string): Profile {
       ],
       activeStage: 1,
       sniperDpi: 200,
-      pollingHz: 1000,
+      pollingHz: null,
       liftOff: "low",
       angleSnap: false,
     },
     lighting: { effect: "static", color: "#3fa7ff", color2: "#ff5b4f", brightness: 70, speed: 50, offOnBattery: false },
-    buttons: { streamDeck: { type: "openDeck" } },
+    buttons: { streamDeck: { type: "openDeck" }, profile: { type: "nextProfile" } },
     deck: { cols: 5, rows: 3, pages: [{ name: "Main", keys }] },
     apps: [],
   };
@@ -110,6 +110,7 @@ let mockStore: Store = (() => {
       s.settings.autoSwitch ??= true;
       s.settings.fallbackProfile ??= null;
       s.settings.mouseImported ??= false;
+      s.settings.pollingHz ??= s.profiles.find((p) => p.id === s.activeProfile)?.performance.pollingHz ?? 1000;
       s.profiles.forEach((p) => {
         if ((p.lighting.effect as string) === "breathing") p.lighting.effect = "colorPulse";
       });
@@ -128,6 +129,7 @@ let mockStore: Store = (() => {
       autoSwitch: true,
       fallbackProfile: null,
       mouseImported: false,
+      pollingHz: 1000,
     },
     activeProfile: "default",
     profiles: [defaultProfile("default", "Everyday")],

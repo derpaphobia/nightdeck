@@ -30,7 +30,9 @@ pub struct Performance {
     pub dpi_stages: Vec<DpiStage>,
     pub active_stage: usize,
     pub sniper_dpi: u32,
-    pub polling_hz: u32,
+    /// Polling rate while a program linked to this profile runs. None = same as normal.
+    #[serde(default)]
+    pub polling_hz: Option<u32>,
     pub lift_off: LiftOff,
     pub angle_snap: bool,
 }
@@ -49,7 +51,7 @@ impl Default for Performance {
             ],
             active_stage: 1,
             sniper_dpi: 200,
-            polling_hz: 1000,
+            polling_hz: None,
             lift_off: LiftOff::Low,
             angle_snap: false,
         }
@@ -109,6 +111,8 @@ pub enum Binding {
     Mouse { button: String },
     Hotkey { keys: Vec<String> },
     DpiCycle,
+    /// Switch to the next Nightdeck profile and send it to the mouse.
+    NextProfile,
     DpiShift { dpi: u32 },
     OpenDeck,
     Action { action: Action },
@@ -185,6 +189,7 @@ impl Profile {
     pub fn new(id: String, name: String) -> Self {
         let mut buttons = BTreeMap::new();
         buttons.insert("streamDeck".into(), Binding::OpenDeck);
+        buttons.insert("profile".into(), Binding::NextProfile);
         Self {
             id,
             name,
@@ -196,6 +201,9 @@ impl Profile {
         }
     }
 }
+
+/// The rates Web Hub offers; the receiver takes them as 1–7.
+pub const POLLING_RATES: [u32; 7] = [125, 250, 500, 1000, 2000, 4000, 8000];
 
 // ---------- Settings ----------
 
@@ -243,6 +251,9 @@ pub struct Settings {
     pub fallback_profile: Option<String>,
     /// Set once the mouse's own settings have been copied into the active profile.
     pub mouse_imported: bool,
+    /// The normal polling rate. None only in files from before 0.2 (see `Store::migrate`).
+    #[serde(default)]
+    pub polling_hz: Option<u32>,
 }
 
 impl Default for Settings {
@@ -256,6 +267,7 @@ impl Default for Settings {
             auto_switch: true,
             fallback_profile: None,
             mouse_imported: false,
+            polling_hz: Some(1000),
         }
     }
 }
@@ -289,6 +301,7 @@ impl Store {
         if store.profiles.is_empty() {
             store = Store::default();
         }
+        store.migrate();
         if !store.profiles.iter().any(|p| p.id == store.active_profile) {
             store.active_profile = store.profiles[0].id.clone();
         }
@@ -306,6 +319,29 @@ impl Store {
     }
 
     /// The profile linked to a program, matched on file name without case.
+    /// Brings a file from an older version up to date. Safe to run twice.
+    pub fn migrate(&mut self) {
+        if self.settings.polling_hz.is_none() {
+            let rate = self.active().performance.polling_hz.unwrap_or(1000);
+            self.settings.polling_hz = Some(rate);
+        }
+        let normal = self.settings.polling_hz;
+        for p in self.profiles.iter_mut() {
+            if p.performance.polling_hz == normal {
+                p.performance.polling_hz = None;
+            }
+            for b in p.buttons.values_mut() {
+                match b {
+                    // The mouse has one sniper DPI per profile.
+                    Binding::DpiShift { dpi } => p.performance.sniper_dpi = *dpi,
+                    // Web Hub has no "off" action, so it can't be sent.
+                    Binding::Disabled => *b = Binding::Default,
+                    _ => {}
+                }
+            }
+        }
+    }
+
     pub fn profile_for_app(&self, exe: &str) -> Option<&Profile> {
         let exe = normalize_app(exe);
         self.profiles.iter().find(|p| p.apps.iter().any(|a| normalize_app(a) == exe))
@@ -334,4 +370,57 @@ pub fn normalize_app(name: &str) -> String {
         .next()
         .unwrap_or("")
         .to_lowercase()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A nightdeck.json as 0.1.1 wrote it: numeric pollingHz per profile,
+    /// none in settings, a dpiShift and a disabled binding.
+    fn store_0_1_1() -> Store {
+        let mut a = Profile::new("a".into(), "Everyday".into());
+        let mut b = Profile::new("b".into(), "Warframe".into());
+        a.buttons.clear();
+        b.buttons.clear();
+        let mut v = serde_json::to_value(Store {
+            settings: Settings::default(),
+            active_profile: "a".into(),
+            profiles: vec![a, b],
+        })
+        .unwrap();
+        v["settings"].as_object_mut().unwrap().remove("pollingHz");
+        v["profiles"][0]["performance"]["pollingHz"] = 1000.into();
+        v["profiles"][1]["performance"]["pollingHz"] = 500.into();
+        v["profiles"][1]["buttons"]["back"] = serde_json::json!({ "type": "dpiShift", "dpi": 400 });
+        v["profiles"][1]["buttons"]["forward"] = serde_json::json!({ "type": "disabled" });
+        serde_json::from_value(v).unwrap()
+    }
+
+    #[test]
+    fn migrates_0_1_1_store() {
+        let mut s = store_0_1_1();
+        s.migrate();
+        assert_eq!(s.settings.polling_hz, Some(1000));
+        assert_eq!(s.profiles.len(), 2);
+        assert_eq!(s.profiles[0].performance.polling_hz, None);
+        assert_eq!(s.profiles[1].performance.polling_hz, Some(500));
+        assert_eq!(s.profiles[1].performance.sniper_dpi, 400);
+        assert!(matches!(s.profiles[1].buttons.get("forward"), Some(Binding::Default)));
+    }
+
+    #[test]
+    fn migrate_is_idempotent() {
+        let mut once = store_0_1_1();
+        once.migrate();
+        let mut twice = once.clone();
+        twice.migrate();
+        assert_eq!(serde_json::to_value(&once).unwrap(), serde_json::to_value(&twice).unwrap());
+    }
+
+    #[test]
+    fn new_profile_binds_profile_button_to_next_profile() {
+        let p = Profile::new("x".into(), "X".into());
+        assert!(matches!(p.buttons.get("profile"), Some(Binding::NextProfile)));
+    }
 }
