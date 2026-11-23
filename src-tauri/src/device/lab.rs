@@ -136,11 +136,39 @@ pub fn send(api: &Arc<Mutex<HidApi>>, path: &str, hex: &str, kind: ReportKind) -
     .map_err(|e| e.to_string())
 }
 
+/// Spots one button being let go in a report that carries every button's
+/// state as bits: `header`, then the bit `mask` in byte `index`.
+pub struct ReleaseOf {
+    header: Vec<u8>,
+    index: usize,
+    mask: u8,
+    held: bool,
+}
+
+impl ReleaseOf {
+    pub fn new(header: Vec<u8>, index: usize, mask: u8) -> Self {
+        Self { header, index, mask, held: false }
+    }
+
+    /// True when this report lets go of the button.
+    pub fn feed(&mut self, report: &[u8]) -> bool {
+        if !report.starts_with(&self.header) || report.len() <= self.index {
+            return false;
+        }
+        let down = report[self.index] & self.mask != 0;
+        let released = self.held && !down;
+        self.held = down;
+        released
+    }
+}
+
 /// Keeps looking for the interface named in `trigger`, and calls `fire`
-/// whenever a report starting with the recorded bytes arrives.
+/// whenever a report starting with the recorded bytes arrives, or, with
+/// `release`, when that button is let go.
 pub fn watch_trigger(
     api: Arc<Mutex<HidApi>>,
     trigger: ReportTrigger,
+    mut release: Option<ReleaseOf>,
     fire: impl Fn() + Send + 'static,
 ) -> Reader {
     let stop = Arc::new(AtomicBool::new(false));
@@ -172,10 +200,13 @@ pub fn watch_trigger(
                 match dev.read_timeout(&mut buf, 100) {
                     Ok(0) => {}
                     Ok(n) => {
-                        if !prefix.is_empty()
-                            && buf[..n].starts_with(&prefix)
-                            && last_fire.elapsed() > Duration::from_millis(250)
-                        {
+                        // Diagnostics while button handling is being sorted out.
+                        eprintln!("[event] {}", buf[..n.min(8)].iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" "));
+                        let hit = match release.as_mut() {
+                            Some(r) => r.feed(&buf[..n]),
+                            None => !prefix.is_empty() && buf[..n].starts_with(&prefix),
+                        };
+                        if hit && last_fire.elapsed() > Duration::from_millis(250) {
                             last_fire = Instant::now();
                             fire();
                         }
@@ -186,4 +217,45 @@ pub fn watch_trigger(
         }
     });
     Reader { stop }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ReleaseOf;
+
+    fn deck_button() -> ReleaseOf {
+        ReleaseOf::new(vec![0x01, 0x00, 0x00, 0x02], 5, 0x04)
+    }
+
+    #[test]
+    fn fires_when_the_held_button_is_let_go() {
+        let mut r = deck_button();
+        assert!(!r.feed(&[0x01, 0x00, 0x00, 0x02, 0x00, 0x04]));
+        assert!(r.feed(&[0x01, 0x00, 0x00, 0x02, 0x00, 0x00]));
+    }
+
+    #[test]
+    fn other_buttons_letting_go_do_not_fire() {
+        // Left click down and up, without the Stream Deck button.
+        let mut r = deck_button();
+        assert!(!r.feed(&[0x01, 0x00, 0x00, 0x02, 0x01, 0x00]));
+        assert!(!r.feed(&[0x01, 0x00, 0x00, 0x02, 0x00, 0x00]));
+    }
+
+    #[test]
+    fn fires_once_per_press() {
+        let mut r = deck_button();
+        r.feed(&[0x01, 0x00, 0x00, 0x02, 0x00, 0x04]);
+        assert!(r.feed(&[0x01, 0x00, 0x00, 0x02, 0x00, 0x00]));
+        assert!(!r.feed(&[0x01, 0x00, 0x00, 0x02, 0x00, 0x00]));
+    }
+
+    #[test]
+    fn other_reports_are_ignored() {
+        // Battery level while the button is held.
+        let mut r = deck_button();
+        r.feed(&[0x01, 0x00, 0x00, 0x02, 0x00, 0x04]);
+        assert!(!r.feed(&[0x01, 0x00, 0x00, 0x01, 0x0f, 0x00, 0xda, 0x02]));
+        assert!(r.feed(&[0x01, 0x00, 0x00, 0x02, 0x00, 0x00]));
+    }
 }

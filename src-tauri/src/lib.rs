@@ -102,23 +102,29 @@ fn import_from_mouse(app: &AppHandle) {
     let _ = app.emit("store-changed", ());
 }
 
-/// The Stream Deck button's own event on the receiver. Used unless a
-/// different trigger was recorded in the Lab.
 /// How long after the Stream Deck button's release the deck opens, so the
 /// mouse's own key releases reach the game first (capture 15: ~3 ms).
 const DECK_BUTTON_DELAY: Duration = Duration::from_millis(150);
 
+/// The Stream Deck button's own event on the receiver. Used unless a
+/// different trigger was recorded in the Lab.
 fn builtin_trigger() -> ReportTrigger {
     ReportTrigger {
         vid: device::CORSAIR_VID,
         pid: device::corsair::RECEIVER_PID,
         usage_page: device::corsair::VENDOR_PAGE,
         usage: Some(device::corsair::EVENT_USAGE),
-        // The release, not the press: the mouse types Ctrl+Alt+F12 while the
-        // button is down, and a game that loses focus before the keys go up
-        // keeps thinking Ctrl and Alt are held.
-        prefix: "01 00 00 02 00 00".into(),
+        prefix: "01 00 00 02 00 04".into(),
     }
+}
+
+/// `01 00 00 02 [buttons]`: every button's state as bits; the Stream Deck
+/// button is 04 in byte 5. Act on its release, not the press: the mouse types
+/// Ctrl+Alt+F12 while it's down, and a game that loses focus before the keys
+/// go up keeps thinking Ctrl and Alt are held. Any other button letting go
+/// sends the same all-clear report, so only a release after its press counts.
+fn deck_button_release() -> lab::ReleaseOf {
+    lab::ReleaseOf::new(vec![0x01, 0x00, 0x00, 0x02], 5, 0x04)
 }
 
 fn save(state: &AppState, store: &Store) -> Res<()> {
@@ -190,6 +196,7 @@ fn delete_profile(state: State<AppState>, id: String) -> Res<()> {
 }
 
 fn activate(app: &AppHandle, id: &str) -> Res<ApplyReport> {
+    eprintln!("[profile] activate {id}");
     let state = app.state::<AppState>();
     let mut store = state.store.lock();
     let profile = store
@@ -584,9 +591,10 @@ fn restart_trigger(app: &AppHandle, trigger: Option<ReportTrigger>) {
     let state = app.state::<AppState>();
     let mut slot = state.trigger.lock();
     slot.take();
+    let release = trigger.is_none().then(deck_button_release);
     let t = trigger.unwrap_or_else(builtin_trigger);
     let handle = app.clone();
-    *slot = Some(lab::watch_trigger(state.api.clone(), t, move || {
+    *slot = Some(lab::watch_trigger(state.api.clone(), t, release, move || {
         std::thread::sleep(DECK_BUTTON_DELAY);
         let h = handle.clone();
         let _ = handle.run_on_main_thread(move || deck_button_pressed(&h));
@@ -602,15 +610,37 @@ fn deck_button_pressed(app: &AppHandle) {
 /// Switches to the next Nightdeck profile and sends it to the mouse, like a
 /// manual switch. Runs off the UI thread because it talks to the mouse.
 fn next_profile(app: &AppHandle) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    /// Presses while a switch is still being sent to the mouse are dropped.
+    static SWITCHING: AtomicBool = AtomicBool::new(false);
+    if SWITCHING.swap(true, Ordering::SeqCst) {
+        eprintln!("[profile] next profile ignored: still switching");
+        return;
+    }
     let app = app.clone();
     std::thread::spawn(move || {
         let state = app.state::<AppState>();
         *state.auto_active.lock() = false;
         let id = state.store.lock().next_profile_id();
-        if let Err(e) = activate(&app, &id) {
-            let _ = app.emit("action-error", e);
+        eprintln!("[profile] next profile -> {id}");
+        match activate(&app, &id) {
+            Ok(_) => notify_profile(&app, &id),
+            Err(e) => {
+                let _ = app.emit("action-error", e);
+            }
         }
+        eprintln!("[profile] switched to {id}");
+        SWITCHING.store(false, Ordering::SeqCst);
     });
+}
+
+/// A Windows notification naming the profile a mouse button switched to.
+fn notify_profile(app: &AppHandle, id: &str) {
+    use tauri_plugin_notification::NotificationExt;
+    let name = app.state::<AppState>().store.lock().profiles.iter().find(|p| p.id == id).map(|p| p.name.clone());
+    if let Some(name) = name {
+        let _ = app.notification().builder().title("Nightdeck").body(format!("Switched to {name}")).show();
+    }
 }
 
 /// Runs the Nightdeck side of a button's binding in the active profile: the
@@ -669,9 +699,11 @@ pub fn run() {
         // Starting Nightdeck again (e.g. from the Start menu while it's in
         // the tray) shows the running copy instead of opening a second one.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
+                    eprintln!("[shortcut] {shortcut:?} {:?}", event.state());
                     if event.state() == ShortcutState::Pressed {
                         match remote_button(shortcut) {
                             Some(button) => run_binding(app, button),
@@ -803,12 +835,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn builtin_trigger_fires_on_release() {
+    fn deck_button_fires_on_its_own_release_only() {
         // Press is 01 00 00 02 00 04, release 01 00 00 02 00 00 (capture 15).
-        // The mouse only lets go of Ctrl+Alt+F12 on release; taking focus
-        // before that leaves games thinking Ctrl and Alt are held. (The deck
-        // also never fakes an Alt press to take focus: see deck_focus.rs.)
-        assert_eq!(builtin_trigger().prefix, "01 00 00 02 00 00");
+        // Left click letting go sends the same release; it mustn't open the deck.
+        let mut r = deck_button_release();
+        assert!(!r.feed(&[1, 0, 0, 2, 1, 0]));
+        assert!(!r.feed(&[1, 0, 0, 2, 0, 0]));
+        assert!(!r.feed(&[1, 0, 0, 2, 0, 4]));
+        assert!(r.feed(&[1, 0, 0, 2, 0, 0]));
         assert!(DECK_BUTTON_DELAY >= Duration::from_millis(100));
     }
 }
