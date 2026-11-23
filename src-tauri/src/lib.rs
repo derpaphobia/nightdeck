@@ -702,6 +702,9 @@ pub fn run() {
             });
 
             let handle = app.handle().clone();
+            if let Some(deck) = app.get_webview_window("deck") {
+                deck_focus::setup(&deck);
+            }
             if let Err(e) = register_shortcuts(&handle, &settings.deck_shortcut) {
                 eprintln!("{e}");
             }

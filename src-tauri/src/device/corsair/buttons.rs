@@ -271,6 +271,9 @@ pub fn import<T: Transport>(link: &mut Link<T>, tree: &ProfileTree, p: &mut Prof
         };
         let Some(action) = read_file(link, e.action).ok().and_then(|f| parse_action(&f)) else { continue };
         let binding = match action {
+            // The profile button's factory action switches the mouse's own
+            // onboard profile; in Nightdeck it switches Nightdeck profiles.
+            OnboardAction::Factory { .. } if name == "profile" => Binding::NextProfile,
             OnboardAction::Factory { .. } => {
                 p.buttons.remove(name);
                 continue;
@@ -449,6 +452,17 @@ mod tests {
     fn import_keeps_nightdeck_actions() {
         let state = fake::capture_16();
         state.lock().unwrap().files.insert(0x6d6a, fake::hex("6e 07 01 00 00 00 00 00 01 6e"));
+        let mut p = Profile::new("a".into(), "A".into());
+        mouse(&state).import(&mut p);
+        assert!(matches!(p.buttons.get("profile"), Some(Binding::NextProfile)));
+    }
+
+    #[test]
+    fn import_keeps_next_profile_over_the_factory_profile_switch() {
+        // The mouse's factory action switches its own onboard profile, which
+        // Nightdeck replaces with switching Nightdeck profiles.
+        let state = fake::capture_16();
+        state.lock().unwrap().files.insert(0x6d6a, fake::hex("6e 07 04 01 00 00 00 00 08"));
         let mut p = Profile::new("a".into(), "A".into());
         mouse(&state).import(&mut p);
         assert!(matches!(p.buttons.get("profile"), Some(Binding::NextProfile)));

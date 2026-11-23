@@ -98,7 +98,7 @@
           {/each}
         </nav>
       {/if}
-      <span class="esc"><kbd>Esc</kbd> to close</span>
+      <span class="esc">Click outside to close</span>
     </header>
 
     <div class="grid" style:--cols={deck.cols}>

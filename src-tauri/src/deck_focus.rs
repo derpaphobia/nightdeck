@@ -1,52 +1,79 @@
-//! Bringing the deck to the front over a game, and handing focus back.
+//! Showing the deck over a game without taking focus from it.
 //!
-//! Tauri's `set_focus` can't take focus from another program's window, so on
-//! Windows it fakes an Alt key press to get round that. The game receives the
-//! Alt press and then loses focus before the release, and keeps thinking Alt
-//! is held: its keys stop working. This module never sends keys.
+//! A game that loses focus misses key releases (it then thinks Ctrl or Alt
+//! is held) and lets go of the cursor (League stops scrolling at the screen
+//! edge). Tauri's `set_focus` makes it worse by faking an Alt press to get
+//! round Windows' focus rules. So on Windows the deck never takes focus: it
+//! can't be activated (WS_EX_NOACTIVATE), is shown without activating, and
+//! clicks on it still work. The game keeps focus the whole time.
 
-use parking_lot::Mutex;
-
-/// The window that was in front when the deck opened.
-static PREVIOUS: Mutex<Option<isize>> = Mutex::new(None);
-
-/// Which window to hand focus back to when the deck closes. Only when the deck
-/// still has focus: if the person clicked another window, that one keeps it.
-fn give_back_to(previous: Option<isize>, deck: isize, foreground: isize) -> Option<isize> {
-    previous.filter(|&p| p != 0 && p != deck && foreground == deck)
+/// Run once at startup.
+pub fn setup(win: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    let _ = win.set_focusable(false);
+    #[cfg(not(windows))]
+    let _ = win;
 }
 
-/// Shows the deck in front and gives it keyboard focus.
+/// Shows the deck in front.
 pub fn show(win: &tauri::WebviewWindow) {
-    let _ = win.show();
     #[cfg(windows)]
     if let Some(deck) = hwnd(win) {
-        let foreground = unsafe { sys::GetForegroundWindow() };
-        if foreground != deck {
-            *PREVIOUS.lock() = Some(foreground);
+        unsafe {
+            sys::ShowWindow(deck, sys::SW_SHOWNOACTIVATE);
+            sys::SetWindowPos(deck, sys::HWND_TOPMOST, 0, 0, 0, 0, sys::SWP_KEEP);
         }
-        unsafe { sys::bring_to_front(deck, foreground) };
+        diag("opened", deck);
+        close_on_click_outside(win.clone(), deck);
         return;
     }
+    let _ = win.show();
     let _ = win.set_focus();
 }
 
-/// Hides the deck and, if it still had focus, gives it back to the window
-/// that had it before (the game).
+/// Whether a point is off the deck. `rect` is left, top, right, bottom
+/// (right and bottom are just past the window, as Windows reports them).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn outside(rect: [i32; 4], (x, y): (i32, i32)) -> bool {
+    let [l, t, r, b] = rect;
+    x < l || x >= r || y < t || y >= b
+}
+
+/// The deck never has focus, so it gets no blur or Esc. Close it when a
+/// mouse button goes down anywhere else instead, like a menu.
+#[cfg(windows)]
+fn close_on_click_outside(win: tauri::WebviewWindow, deck: isize) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static OPENED: AtomicU64 = AtomicU64::new(0);
+    let me = OPENED.fetch_add(1, Ordering::SeqCst) + 1;
+    std::thread::spawn(move || {
+        // Ignore a button that's already down when the deck opens.
+        let mut was_down = true;
+        while OPENED.load(Ordering::SeqCst) == me && unsafe { sys::IsWindowVisible(deck) } != 0 {
+            std::thread::sleep(std::time::Duration::from_millis(15));
+            let down = unsafe { [0x01, 0x02, 0x04].iter().any(|&vk| sys::GetAsyncKeyState(vk) < 0) };
+            if down && !was_down {
+                let mut p = [0i32; 2];
+                let mut r = [0i32; 4];
+                let off = unsafe { sys::GetCursorPos(&mut p) != 0 && sys::GetWindowRect(deck, &mut r) != 0 }
+                    && outside(r, (p[0], p[1]));
+                if off {
+                    hide(&win);
+                    return;
+                }
+            }
+            was_down = down;
+        }
+    });
+}
+
 pub fn hide(win: &tauri::WebviewWindow) {
     #[cfg(windows)]
     if let Some(deck) = hwnd(win) {
-        let previous = PREVIOUS.lock().take();
-        let foreground = unsafe { sys::GetForegroundWindow() };
-        // Before hiding: while the deck is in front, Nightdeck is allowed to
-        // choose the next window. Once hidden, Windows picks one itself.
-        if let Some(target) = give_back_to(previous, deck, foreground) {
-            unsafe {
-                if sys::IsWindow(target) != 0 {
-                    sys::SetForegroundWindow(target);
-                }
-            }
-        }
+        // Natively, like show: Tauri's own idea of "visible" is never set.
+        unsafe { sys::ShowWindow(deck, sys::SW_HIDE) };
+        diag("closed", deck);
+        return;
     }
     let _ = win.hide();
 }
@@ -56,61 +83,68 @@ fn hwnd(win: &tauri::WebviewWindow) -> Option<isize> {
     win.hwnd().ok().map(|h| h.0 as isize)
 }
 
+/// Logs who has focus and whether Ctrl/Alt look held, now and shortly after.
+/// For tracking down games losing keys after the deck.
+#[cfg(windows)]
+fn diag(what: &'static str, deck: isize) {
+    std::thread::spawn(move || {
+        let mut waited = 0;
+        for ms in [0u64, 300, 1000] {
+            std::thread::sleep(std::time::Duration::from_millis(ms - waited));
+            waited = ms;
+            let (fg, ctrl, alt) = unsafe {
+                (
+                    sys::GetForegroundWindow(),
+                    sys::GetAsyncKeyState(0x11) < 0,
+                    sys::GetAsyncKeyState(0x12) < 0,
+                )
+            };
+            eprintln!(
+                "[deck] {what} +{ms}ms: foreground={} ctrl={ctrl} alt={alt}",
+                if fg == deck { "deck".to_string() } else { format!("{fg:#x}") }
+            );
+        }
+    });
+}
+
 #[cfg(windows)]
 mod sys {
+    pub const SW_HIDE: i32 = 0;
+    pub const SW_SHOWNOACTIVATE: i32 = 4;
+    pub const HWND_TOPMOST: isize = -1;
+    /// SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+    pub const SWP_KEEP: u32 = 0x0001 | 0x0002 | 0x0010;
+
     #[link(name = "user32")]
     extern "system" {
+        pub fn ShowWindow(hwnd: isize, cmd: i32) -> i32;
+        pub fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
         pub fn GetForegroundWindow() -> isize;
-        pub fn SetForegroundWindow(hwnd: isize) -> i32;
-        pub fn BringWindowToTop(hwnd: isize) -> i32;
-        pub fn IsWindow(hwnd: isize) -> i32;
-        pub fn GetWindowThreadProcessId(hwnd: isize, pid: *mut u32) -> u32;
-        pub fn AttachThreadInput(attach: u32, to: u32, yes: i32) -> i32;
-    }
-    #[link(name = "kernel32")]
-    extern "system" {
-        pub fn GetCurrentThreadId() -> u32;
-    }
-
-    /// Windows only lets the program in front pick the foreground window.
-    /// Sharing the front window's input queue for a moment counts as that.
-    pub unsafe fn bring_to_front(deck: isize, foreground: isize) {
-        if foreground == deck {
-            return;
-        }
-        let me = GetCurrentThreadId();
-        let other = if foreground != 0 { GetWindowThreadProcessId(foreground, std::ptr::null_mut()) } else { 0 };
-        let attached = other != 0 && other != me && AttachThreadInput(me, other, 1) != 0;
-        SetForegroundWindow(deck);
-        BringWindowToTop(deck);
-        if attached {
-            AttachThreadInput(me, other, 0);
-        }
+        pub fn GetAsyncKeyState(vk: i32) -> i16;
+        pub fn IsWindowVisible(hwnd: isize) -> i32;
+        pub fn GetCursorPos(point: *mut [i32; 2]) -> i32;
+        pub fn GetWindowRect(hwnd: isize, rect: *mut [i32; 4]) -> i32;
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::give_back_to;
+    use super::outside;
 
-    const GAME: isize = 0x100;
-    const DECK: isize = 0x200;
-    const BROWSER: isize = 0x300;
+    // left, top, right, bottom
+    const DECK: [i32; 4] = [100, 100, 860, 600];
 
     #[test]
-    fn closing_the_deck_gives_focus_back_to_the_game() {
-        assert_eq!(give_back_to(Some(GAME), DECK, DECK), Some(GAME));
+    fn a_click_on_the_deck_is_inside() {
+        assert!(!outside(DECK, (100, 100)));
+        assert!(!outside(DECK, (500, 300)));
     }
 
     #[test]
-    fn a_window_the_person_clicked_keeps_focus() {
-        assert_eq!(give_back_to(Some(GAME), DECK, BROWSER), None);
-    }
-
-    #[test]
-    fn nothing_to_give_back_without_a_previous_window() {
-        assert_eq!(give_back_to(None, DECK, DECK), None);
-        assert_eq!(give_back_to(Some(0), DECK, DECK), None);
-        assert_eq!(give_back_to(Some(DECK), DECK, DECK), None);
+    fn a_click_past_any_edge_is_outside() {
+        assert!(outside(DECK, (99, 300)));
+        assert!(outside(DECK, (860, 300)));
+        assert!(outside(DECK, (500, 99)));
+        assert!(outside(DECK, (500, 600)));
     }
 }
