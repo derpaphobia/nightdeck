@@ -92,16 +92,29 @@ fn diag(what: &'static str, deck: isize) {
         for ms in [0u64, 300, 1000] {
             std::thread::sleep(std::time::Duration::from_millis(ms - waited));
             waited = ms;
-            let (fg, ctrl, alt) = unsafe {
+            let (fg, ctrl, alt, gui, clip) = unsafe {
+                let mut gui: sys::GuiThreadInfo = std::mem::zeroed();
+                gui.size = std::mem::size_of::<sys::GuiThreadInfo>() as u32;
+                // Thread 0: whichever thread owns the foreground window (the game).
+                sys::GetGUIThreadInfo(0, &mut gui);
+                let mut clip = [0i32; 4];
+                sys::GetClipCursor(&mut clip);
                 (
                     sys::GetForegroundWindow(),
                     sys::GetAsyncKeyState(0x11) < 0,
                     sys::GetAsyncKeyState(0x12) < 0,
+                    gui,
+                    clip,
                 )
             };
+            let name = |h: isize| if h == deck { "deck".to_string() } else { format!("{h:#x}") };
             eprintln!(
-                "[deck] {what} +{ms}ms: foreground={} ctrl={ctrl} alt={alt}",
-                if fg == deck { "deck".to_string() } else { format!("{fg:#x}") }
+                "[deck] {what} +{ms}ms: foreground={} active={} focus={} capture={} flags={:#x} clip={clip:?} ctrl={ctrl} alt={alt}",
+                name(fg),
+                name(gui.active),
+                name(gui.focus),
+                name(gui.capture),
+                gui.flags,
             );
         }
     });
@@ -124,6 +137,22 @@ mod sys {
         pub fn IsWindowVisible(hwnd: isize) -> i32;
         pub fn GetCursorPos(point: *mut [i32; 2]) -> i32;
         pub fn GetWindowRect(hwnd: isize, rect: *mut [i32; 4]) -> i32;
+        pub fn GetGUIThreadInfo(thread: u32, info: *mut GuiThreadInfo) -> i32;
+        pub fn GetClipCursor(rect: *mut [i32; 4]) -> i32;
+    }
+
+    /// GUITHREADINFO
+    #[repr(C)]
+    pub struct GuiThreadInfo {
+        pub size: u32,
+        pub flags: u32,
+        pub active: isize,
+        pub focus: isize,
+        pub capture: isize,
+        pub menu_owner: isize,
+        pub move_size: isize,
+        pub caret: isize,
+        pub caret_rect: [i32; 4],
     }
 }
 

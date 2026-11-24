@@ -82,6 +82,10 @@ pub trait Backend: Send {
     fn apply_performance(&mut self, p: &Performance) -> Result<(), DeviceError>;
     fn apply_lighting(&mut self, l: &Lighting) -> Result<(), DeviceError>;
     fn apply_buttons(&mut self, b: &BTreeMap<String, Binding>) -> Result<(), DeviceError>;
+    /// Performance, lighting and buttons together, in that order.
+    fn apply_profile(&mut self, p: &Profile) -> [Result<(), DeviceError>; 3] {
+        [self.apply_performance(&p.performance), self.apply_lighting(&p.lighting), self.apply_buttons(&p.buttons)]
+    }
     /// The polling rate the receiver uses now, in Hz.
     fn polling(&mut self) -> Option<u32> {
         None

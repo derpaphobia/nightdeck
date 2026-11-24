@@ -62,12 +62,8 @@ struct ApplyReport {
 }
 
 fn apply_profile(state: &AppState, p: &Profile) -> ApplyReport {
-    let mut dev = state.device.lock();
-    ApplyReport {
-        performance: dev.apply_performance(&p.performance).into(),
-        lighting: dev.apply_lighting(&p.lighting).into(),
-        buttons: dev.apply_buttons(&p.buttons).into(),
-    }
+    let [performance, lighting, buttons] = state.device.lock().apply_profile(p);
+    ApplyReport { performance: performance.into(), lighting: lighting.into(), buttons: buttons.into() }
 }
 
 /// The first time a real mouse shows up, copy its current settings (from
@@ -634,13 +630,14 @@ fn next_profile(app: &AppHandle) {
         *state.auto_active.lock() = false;
         let id = state.store.lock().next_profile_id();
         eprintln!("[profile] next profile -> {id}");
+        let started = std::time::Instant::now();
         match activate(&app, &id) {
             Ok(_) => notify_profile(&app, &id),
             Err(e) => {
                 let _ = app.emit("action-error", e);
             }
         }
-        eprintln!("[profile] switched to {id}");
+        eprintln!("[profile] switched to {id} in {} ms", started.elapsed().as_millis());
         SWITCHING.store(false, Ordering::SeqCst);
     });
 }

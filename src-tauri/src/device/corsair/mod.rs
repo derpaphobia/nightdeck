@@ -160,6 +160,62 @@ impl Nightsword {
         Ok(value)
     }
 
+    /// DPI stages, lift-off and angle snap. Runs in host mode.
+    fn performance_in(&mut self, tree: &ProfileTree, p: &Performance) -> Result<(), Proto> {
+        let current = self.read_file(tree.header.dpi)?;
+        let wanted = patch_dpi(current.clone(), p);
+        let mut wrote = false;
+        if wanted != current && self.last_dpi.as_ref() != Some(&wanted) {
+            self.write_file(tree.header.dpi, &wanted)?;
+            wrote = true;
+        }
+        self.last_dpi = Some(wanted);
+        self.set_if_changed(P_DPI_STAGE, p.active_stage.min(4) as u32)?;
+        self.set_if_changed(P_ANGLE_SNAP, p.angle_snap as u32)?;
+        self.set_if_changed(P_LIFT_OFF, lift_off_value(p.lift_off))?;
+        if wrote {
+            self.touch_profile(tree)?;
+        }
+        Ok(())
+    }
+
+    /// The lighting effect and brightness. Runs in host mode.
+    fn lighting_in(&mut self, tree: ProfileTree, l: &Lighting) -> Result<(), Proto> {
+        let file = light_file(l);
+        match tree.light_effect {
+            Some(effect) => {
+                if self.last_light.is_none() {
+                    self.last_light = self.read_file(effect).ok();
+                }
+                if self.last_light.as_ref() != Some(&file) {
+                    self.write_file(effect, &file)?;
+                    self.last_light = Some(file);
+                    self.touch_profile(&tree)?;
+                }
+            }
+            // A profile Web Hub made has no effect file yet: add one and
+            // point the lighting index at it, like profile 0's.
+            None => {
+                let list = self.read_file(files::F_PROFILE_LIST)?;
+                let effect = codec::free_resource_id(&files::used_ids(&mut self.link, &list)?);
+                self.write_file(effect, &file)?;
+                let index = self.read_file(tree.header.light_index)?;
+                self.write_file(tree.header.light_index, &codec::light_index_with(&index, effect))?;
+                self.touch_profile(&tree)?;
+                self.last_light = Some(file);
+                self.tree = Some(ProfileTree { light_effect: Some(effect), ..tree });
+            }
+        }
+        let brightness = if l.effect == Effect::Off { 0 } else { l.brightness.min(100) as u32 * 10 };
+        self.set_if_changed(P_BRIGHTNESS, brightness)?;
+        Ok(())
+    }
+
+    /// Button remaps. Runs in host mode. Returns what couldn't be sent.
+    fn buttons_in(&mut self, tree: &ProfileTree, b: &BTreeMap<String, Binding>) -> Result<Vec<String>, Proto> {
+        buttons::apply(&mut self.link, tree, b)
+    }
+
     /// Web Hub updates the profile's "last changed" time after every change.
     fn touch_profile(&mut self, tree: &ProfileTree) -> Result<(), Proto> {
         let mut header = self.read_file(tree.header_id)?;
@@ -247,21 +303,7 @@ impl Backend for Nightsword {
     fn apply_performance(&mut self, p: &Performance) -> Result<(), DeviceError> {
         self.with_host_mode(|me| {
             let tree = me.refresh_tree()?;
-            let current = me.read_file(tree.header.dpi)?;
-            let wanted = patch_dpi(current.clone(), p);
-            let mut wrote = false;
-            if wanted != current && me.last_dpi.as_ref() != Some(&wanted) {
-                me.write_file(tree.header.dpi, &wanted)?;
-                wrote = true;
-            }
-            me.last_dpi = Some(wanted);
-            me.set_if_changed(P_DPI_STAGE, p.active_stage.min(4) as u32)?;
-            me.set_if_changed(P_ANGLE_SNAP, p.angle_snap as u32)?;
-            me.set_if_changed(P_LIFT_OFF, lift_off_value(p.lift_off))?;
-            if wrote {
-                me.touch_profile(&tree)?;
-            }
-            Ok(())
+            me.performance_in(&tree, p)
         })?;
         Ok(())
     }
@@ -269,36 +311,31 @@ impl Backend for Nightsword {
     fn apply_lighting(&mut self, l: &Lighting) -> Result<(), DeviceError> {
         self.with_host_mode(|me| {
             let tree = me.refresh_tree()?;
-            let file = light_file(l);
-            match tree.light_effect {
-                Some(effect) => {
-                    if me.last_light.is_none() {
-                        me.last_light = me.read_file(effect).ok();
-                    }
-                    if me.last_light.as_ref() != Some(&file) {
-                        me.write_file(effect, &file)?;
-                        me.last_light = Some(file);
-                        me.touch_profile(&tree)?;
-                    }
-                }
-                // A profile Web Hub made has no effect file yet: add one and
-                // point the lighting index at it, like profile 0's.
-                None => {
-                    let list = me.read_file(files::F_PROFILE_LIST)?;
-                    let effect = codec::free_resource_id(&files::used_ids(&mut me.link, &list)?);
-                    me.write_file(effect, &file)?;
-                    let index = me.read_file(tree.header.light_index)?;
-                    me.write_file(tree.header.light_index, &codec::light_index_with(&index, effect))?;
-                    me.touch_profile(&tree)?;
-                    me.last_light = Some(file);
-                    me.tree = Some(ProfileTree { light_effect: Some(effect), ..tree });
-                }
-            }
-            let brightness = if l.effect == Effect::Off { 0 } else { l.brightness.min(100) as u32 * 10 };
-            me.set_if_changed(P_BRIGHTNESS, brightness)?;
-            Ok(())
+            me.lighting_in(tree, l)
         })?;
         Ok(())
+    }
+
+    /// One host-mode session and one look-up of the profile's files for
+    /// everything, instead of one each: switching profiles is quicker.
+    fn apply_profile(&mut self, p: &Profile) -> [Result<(), DeviceError>; 3] {
+        let mut parts = [Ok(()), Ok(()), Ok(())];
+        let session = self.with_host_mode(|me| {
+            let tree = me.refresh_tree()?;
+            parts[0] = me.performance_in(&tree, &p.performance).map_err(DeviceError::from);
+            parts[1] = me.lighting_in(tree.clone(), &p.lighting).map_err(DeviceError::from);
+            parts[2] = buttons_result(me.buttons_in(&tree, &p.buttons));
+            Ok(())
+        });
+        if let Err(e) = session {
+            // Couldn't start (or end) the session: report it on every part
+            // that didn't fail by itself.
+            let message = DeviceError::from(e).to_string();
+            for part in parts.iter_mut().filter(|r| r.is_ok()) {
+                *part = Err(DeviceError::Protocol(message.clone()));
+            }
+        }
+        parts
     }
 
     /// Files read as empty unless the mouse is in host mode.
@@ -342,15 +379,20 @@ impl Backend for Nightsword {
     }
 
     fn apply_buttons(&mut self, b: &BTreeMap<String, Binding>) -> Result<(), DeviceError> {
-        let problems = self.with_host_mode(|me| {
+        buttons_result(self.with_host_mode(|me| {
             let tree = me.refresh_tree()?;
-            buttons::apply(&mut me.link, &tree, b)
-        })?;
-        if problems.is_empty() {
-            Ok(())
-        } else {
-            Err(DeviceError::Protocol(problems.join(" ")))
-        }
+            me.buttons_in(&tree, b)
+        }))
+    }
+}
+
+/// Buttons that couldn't be sent become one error message.
+fn buttons_result(r: Result<Vec<String>, Proto>) -> Result<(), DeviceError> {
+    let problems = r?;
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(DeviceError::Protocol(problems.join(" ")))
     }
 }
 
@@ -360,6 +402,19 @@ mod tests {
 
     fn mouse(state: &fake::Shared) -> Nightsword {
         Nightsword::with_transport(Box::new(fake::transport(state)))
+    }
+
+    #[test]
+    fn whole_profile_is_sent_in_one_host_mode_session() {
+        // Switching profiles: one round of host mode, not one per part.
+        let state = fake::capture_16();
+        let p = Profile::new("a".into(), "A".into());
+        let [perf, light, buttons] = mouse(&state).apply_profile(&p);
+        assert!(perf.is_ok() && light.is_ok() && buttons.is_ok());
+        let host = state.lock().unwrap().sets.iter().filter(|s| **s == (1, P_MODE, MODE_HOST)).count();
+        assert_eq!(host, 1);
+        // Handed back to the mouse at the end.
+        assert_eq!(state.lock().unwrap().props.get(&(1, P_MODE)), Some(&MODE_ONBOARD));
     }
 
     #[test]
