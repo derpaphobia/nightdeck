@@ -62,8 +62,34 @@ struct ApplyReport {
 }
 
 fn apply_profile(state: &AppState, p: &Profile) -> ApplyReport {
-    let [performance, lighting, buttons] = state.device.lock().apply_profile(p);
+    let [performance, lighting, buttons] = with_reconnect(
+        || state.device.lock().apply_profile(p),
+        || reopen_device(state),
+    );
     ApplyReport { performance: performance.into(), lighting: lighting.into(), buttons: buttons.into() }
+}
+
+type Sent = [Result<(), device::DeviceError>; 3];
+
+/// Sends, and if USB said the device is gone, reconnects and sends once more.
+/// The receiver can drop off USB and come back between two checks for it;
+/// the old handle then fails every time ("The device is not connected").
+fn with_reconnect(mut send: impl FnMut() -> Sent, reconnect: impl FnOnce()) -> Sent {
+    let sent = send();
+    if !sent.iter().any(|r| matches!(r, Err(device::DeviceError::Hid(_)))) {
+        return sent;
+    }
+    reconnect();
+    send()
+}
+
+/// Opens the receiver again, dropping the old handle.
+fn reopen_device(state: &AppState) {
+    let mut dev = state.device.lock();
+    let mut api = state.api.lock();
+    let _ = api.refresh_devices();
+    // A simulated mouse never fails over USB, so this is always the real one.
+    *dev = device::detect(&api, false);
 }
 
 /// The first time a real mouse shows up, copy its current settings (from
@@ -849,6 +875,41 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::device::DeviceError;
+
+    fn unplugged() -> Result<(), DeviceError> {
+        Err(DeviceError::Hid(hidapi::HidError::HidApiError { message: "The device is not connected.".into() }))
+    }
+
+    #[test]
+    fn a_dead_usb_handle_reconnects_and_sends_again() {
+        let mut tries = 0;
+        let mut reconnected = false;
+        let r = with_reconnect(
+            || {
+                tries += 1;
+                if tries == 1 { [Ok(()), unplugged(), unplugged()] } else { [Ok(()), Ok(()), Ok(())] }
+            },
+            || reconnected = true,
+        );
+        assert!(reconnected);
+        assert_eq!(tries, 2);
+        assert!(r.iter().all(|x| x.is_ok()));
+    }
+
+    #[test]
+    fn other_errors_do_not_reconnect() {
+        let mut tries = 0;
+        let r = with_reconnect(
+            || {
+                tries += 1;
+                [Ok(()), Err(DeviceError::Protocol("refused".into())), Ok(())]
+            },
+            || panic!("must not reconnect"),
+        );
+        assert_eq!(tries, 1);
+        assert!(r[1].is_err());
+    }
 
     // A 1920x1080 monitor at the origin and a 560x370 deck.
     const SCREEN: (i32, i32, u32, u32) = (0, 0, 1920, 1080);
