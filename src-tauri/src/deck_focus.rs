@@ -23,7 +23,6 @@ pub fn show(win: &tauri::WebviewWindow) {
             sys::ShowWindow(deck, sys::SW_SHOWNOACTIVATE);
             sys::SetWindowPos(deck, sys::HWND_TOPMOST, 0, 0, 0, 0, sys::SWP_KEEP);
         }
-        diag("opened", deck);
         close_on_click_outside(win.clone(), deck);
         return;
     }
@@ -72,7 +71,6 @@ pub fn hide(win: &tauri::WebviewWindow) {
     if let Some(deck) = hwnd(win) {
         // Natively, like show: Tauri's own idea of "visible" is never set.
         unsafe { sys::ShowWindow(deck, sys::SW_HIDE) };
-        diag("closed", deck);
         return;
     }
     let _ = win.hide();
@@ -81,43 +79,6 @@ pub fn hide(win: &tauri::WebviewWindow) {
 #[cfg(windows)]
 fn hwnd(win: &tauri::WebviewWindow) -> Option<isize> {
     win.hwnd().ok().map(|h| h.0 as isize)
-}
-
-/// Logs who has focus and whether Ctrl/Alt look held, now and shortly after.
-/// For tracking down games losing keys after the deck.
-#[cfg(windows)]
-fn diag(what: &'static str, deck: isize) {
-    std::thread::spawn(move || {
-        let mut waited = 0;
-        for ms in [0u64, 300, 1000] {
-            std::thread::sleep(std::time::Duration::from_millis(ms - waited));
-            waited = ms;
-            let (fg, ctrl, alt, gui, clip) = unsafe {
-                let mut gui: sys::GuiThreadInfo = std::mem::zeroed();
-                gui.size = std::mem::size_of::<sys::GuiThreadInfo>() as u32;
-                // Thread 0: whichever thread owns the foreground window (the game).
-                sys::GetGUIThreadInfo(0, &mut gui);
-                let mut clip = [0i32; 4];
-                sys::GetClipCursor(&mut clip);
-                (
-                    sys::GetForegroundWindow(),
-                    sys::GetAsyncKeyState(0x11) < 0,
-                    sys::GetAsyncKeyState(0x12) < 0,
-                    gui,
-                    clip,
-                )
-            };
-            let name = |h: isize| if h == deck { "deck".to_string() } else { format!("{h:#x}") };
-            eprintln!(
-                "[deck] {what} +{ms}ms: foreground={} active={} focus={} capture={} flags={:#x} clip={clip:?} ctrl={ctrl} alt={alt}",
-                name(fg),
-                name(gui.active),
-                name(gui.focus),
-                name(gui.capture),
-                gui.flags,
-            );
-        }
-    });
 }
 
 #[cfg(windows)]
@@ -132,27 +93,10 @@ mod sys {
     extern "system" {
         pub fn ShowWindow(hwnd: isize, cmd: i32) -> i32;
         pub fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
-        pub fn GetForegroundWindow() -> isize;
         pub fn GetAsyncKeyState(vk: i32) -> i16;
         pub fn IsWindowVisible(hwnd: isize) -> i32;
         pub fn GetCursorPos(point: *mut [i32; 2]) -> i32;
         pub fn GetWindowRect(hwnd: isize, rect: *mut [i32; 4]) -> i32;
-        pub fn GetGUIThreadInfo(thread: u32, info: *mut GuiThreadInfo) -> i32;
-        pub fn GetClipCursor(rect: *mut [i32; 4]) -> i32;
-    }
-
-    /// GUITHREADINFO
-    #[repr(C)]
-    pub struct GuiThreadInfo {
-        pub size: u32,
-        pub flags: u32,
-        pub active: isize,
-        pub focus: isize,
-        pub capture: isize,
-        pub menu_owner: isize,
-        pub move_size: isize,
-        pub caret: isize,
-        pub caret_rect: [i32; 4],
     }
 }
 

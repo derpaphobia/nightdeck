@@ -192,7 +192,6 @@ fn delete_profile(state: State<AppState>, id: String) -> Res<()> {
 }
 
 fn activate(app: &AppHandle, id: &str) -> Res<ApplyReport> {
-    eprintln!("[profile] activate {id}");
     let state = app.state::<AppState>();
     let mut store = state.store.lock();
     let profile = store
@@ -634,7 +633,6 @@ fn next_profile(app: &AppHandle) {
     /// Presses while a switch is still being sent to the mouse are dropped.
     static SWITCHING: AtomicBool = AtomicBool::new(false);
     if SWITCHING.swap(true, Ordering::SeqCst) {
-        eprintln!("[profile] next profile ignored: still switching");
         return;
     }
     let app = app.clone();
@@ -642,15 +640,12 @@ fn next_profile(app: &AppHandle) {
         let state = app.state::<AppState>();
         *state.auto_active.lock() = false;
         let id = state.store.lock().next_profile_id();
-        eprintln!("[profile] next profile -> {id}");
-        let started = std::time::Instant::now();
         match activate(&app, &id) {
             Ok(_) => notify_profile(&app, &id),
             Err(e) => {
                 let _ = app.emit("action-error", e);
             }
         }
-        eprintln!("[profile] switched to {id} in {} ms", started.elapsed().as_millis());
         SWITCHING.store(false, Ordering::SeqCst);
     });
 }
@@ -724,7 +719,6 @@ pub fn run() {
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
-                    eprintln!("[shortcut] {shortcut:?} {:?}", event.state());
                     let button = remote_button(shortcut);
                     if acts_on(button.is_some(), event.state()) {
                         match button {

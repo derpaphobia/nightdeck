@@ -200,8 +200,6 @@ pub fn watch_trigger(
                 match dev.read_timeout(&mut buf, 100) {
                     Ok(0) => {}
                     Ok(n) => {
-                        // Diagnostics while button handling is being sorted out.
-                        eprintln!("[event] {}", buf[..n.min(8)].iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" "));
                         let hit = match release.as_mut() {
                             Some(r) => r.feed(&buf[..n]),
                             None => !prefix.is_empty() && buf[..n].starts_with(&prefix),
