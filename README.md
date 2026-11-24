@@ -9,7 +9,7 @@ Settings and a Stream Deck-style overlay for the Corsair Nightsword v2 Wireless 
 - **Lighting:** solid, breathing, colour shift and rainbow effects, with brightness, speed and an option to turn lighting off on battery. The mouse picture previews the effect, and the app's accent colour follows it.
 - **Buttons:** reassign every button except left click to a mouse button, a keyboard shortcut, DPI cycle, sniper, the deck, or any action.
 - **Deck:** your own Stream Deck. A grid of up to 8×4 keys with multiple pages, drag to rearrange, and a test button for each key. It opens as an overlay on whichever monitor your cursor is on. Close it with Esc, arrow keys move around, Enter or 1–9 press a key.
-- **Per-app profiles:** link games and programs to a profile in the Apps tab, and Nightdeck switches when one comes to the front. When you leave the game it goes back to the profile you pick as "everything else". Choosing a profile by hand sticks until a linked app comes to the front. Linux games running through Wine or Proton are recognised by their `.exe` name.
+- **Per-app profiles:** link games and programs to a profile in the Apps tab, and Nightdeck switches while one is running (alt-tabbing out keeps it). 20 seconds after the game closes it goes back to the profile you pick as "everything else". Choosing a profile by hand sticks until a linked program starts or closes. If two linked games run, the one started last wins. Linux games running through Wine or Proton are recognised by their `.exe` name.
 - **Stream Deck button per profile:** the button follows the current profile, so it can open the deck in one game and run a shortcut or action in another.
 - **Actions** (deck keys and buttons): keyboard shortcuts, media keys, open apps or websites, type text, run commands, OBS (scenes, recording, streaming, mute), switch profile, or several actions in a row.
 - **Lab:** lists Corsair HID interfaces, shows raw reports live, can send reports for testing, and lets you pick a report as the deck trigger.
@@ -61,7 +61,7 @@ To work on the UI without Rust, use `npm run dev` and open http://localhost:1420
   sudo cp packaging/70-nightdeck.rules /etc/udev/rules.d/
   sudo udevadm control --reload-rules && sudo udevadm trigger
   ```
-- **Per-app switching** works on X11, KDE and Hyprland. Other Wayland desktops (such as GNOME) don't say which window is in front, so profiles won't switch by themselves there.
+- **Recently in front** (the Apps tab's list to link from) works on X11, KDE and Hyprland. Other Wayland desktops (such as GNOME) don't say which window is in front; add programs by name there.
 - **Wayland:** global shortcuts and simulated keystrokes are limited on Wayland by design. Everything works on X11. On Wayland the deck opens fine from the tray and from the Lab trigger, but keyboard-shortcut actions may need an X11 session.
 - The overlay needs a compositor for transparency. Without one, the corners are square.
 
@@ -80,10 +80,11 @@ src-tauri/src/
   device/corsair.rs       the real mouse (protocol goes here)
   device/mock.rs          simulated mouse
   device/lab.rs           raw HID tools and the deck trigger
-  foreground.rs           which program is in front (per-app profiles)
+  foreground.rs           which program is in front (recent apps to link)
+  game_profile.rs         per-app profiles follow running programs
 docs/CAPTURE_GUIDE.md     how to record the protocol
 ```
 
 ## Before you use it every day
 
-Close Corsair Web Hub while Nightdeck is in charge of the mouse. Otherwise the two may overwrite each other's onboard settings. The Elgato Stream Deck app can stay installed, but it will also react to the Stream Deck button.
+Close Corsair Web Hub while Nightdeck is in charge of the mouse. Otherwise the two may overwrite each other's onboard settings. The Elgato Stream Deck app can stay installed, but it won't react to the Stream Deck button: Nightdeck makes the button type F24 instead of Ctrl+Alt+F12, which toggled things in games.

@@ -2,6 +2,7 @@ mod actions;
 mod deck_focus;
 mod device;
 mod foreground;
+mod game_profile;
 mod polling;
 mod profiles;
 mod remote_keys;
@@ -35,8 +36,6 @@ struct AppState {
     trigger: Mutex<Option<lab::Reader>>,
     /// Programs that were recently in front, newest first.
     recent_apps: Mutex<Vec<String>>,
-    /// True while the active profile was picked by auto-switching.
-    auto_active: Mutex<bool>,
 }
 
 type Res<T> = Result<T, String>;
@@ -235,9 +234,8 @@ fn activate(app: &AppHandle, id: &str) -> Res<ApplyReport> {
 }
 
 #[tauri::command(async)]
-fn set_active_profile(app: AppHandle, state: State<AppState>, id: String) -> Res<ApplyReport> {
-    // A manual choice sticks until a linked app comes to the front.
-    *state.auto_active.lock() = false;
+fn set_active_profile(app: AppHandle, id: String) -> Res<ApplyReport> {
+    // A manual choice sticks until a linked game starts or closes.
     activate(&app, &id)
 }
 
@@ -282,9 +280,8 @@ fn unlink_app(state: State<AppState>, profile_id: String, exe: String) -> Res<St
     Ok(store.clone())
 }
 
-/// Checks the program in front once a second and switches profile when it
-/// changes to (or away from) a linked app.
-/// How often the program in front is checked. Cheap: no USB traffic.
+/// How often the program in front is checked, for the list of recent apps
+/// to link. Cheap: no USB traffic.
 const APP_CHECK: Duration = Duration::from_millis(250);
 
 fn spawn_app_watcher(app: AppHandle) {
@@ -312,27 +309,6 @@ fn spawn_app_watcher(app: AppHandle) {
                 recent.truncate(12);
             }
             let _ = app.emit("foreground-changed", &fg);
-
-            let target = {
-                let store = state.store.lock();
-                if !store.settings.auto_switch {
-                    continue;
-                }
-                match store.profile_for_app(&fg.exe) {
-                    Some(p) => Some((p.id.clone(), true)),
-                    None if *state.auto_active.lock() => Some((store.fallback_id(), false)),
-                    None => None,
-                }
-            };
-            if let Some((id, auto)) = target {
-                let current = state.store.lock().active_profile.clone();
-                if current != id {
-                    if let Err(e) = activate(&app, &id) {
-                        eprintln!("auto-switch failed: {e}");
-                    }
-                }
-                *state.auto_active.lock() = auto;
-            }
         }
     });
 }
@@ -667,7 +643,6 @@ fn next_profile(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         let state = app.state::<AppState>();
-        *state.auto_active.lock() = false;
         let id = state.store.lock().next_profile_id();
         match activate(&app, &id) {
             Ok(_) => notify_profile(&app, &id),
@@ -677,6 +652,20 @@ fn next_profile(app: &AppHandle) {
         }
         SWITCHING.store(false, Ordering::SeqCst);
     });
+}
+
+/// A linked game started or closed: switch unless that profile is already on.
+fn auto_switch(app: &AppHandle, id: &str) {
+    let current = app.state::<AppState>().store.lock().active_profile.clone();
+    if current == id {
+        return;
+    }
+    match activate(app, id) {
+        Ok(_) => notify_profile(app, id),
+        Err(e) => {
+            let _ = app.emit("action-error", e);
+        }
+    }
 }
 
 /// A Windows notification naming the profile a mouse button switched to.
@@ -775,7 +764,6 @@ pub fn run() {
                 listener: Mutex::new(None),
                 trigger: Mutex::new(None),
                 recent_apps: Mutex::new(Vec::new()),
-                auto_active: Mutex::new(false),
             });
 
             let handle = app.handle().clone();
@@ -787,6 +775,7 @@ pub fn run() {
             }
             restart_trigger(&handle, settings.deck_trigger);
             spawn_app_watcher(handle.clone());
+            game_profile::spawn(handle.clone(), auto_switch);
             polling::spawn_polling_watcher(handle.clone(), change_polling);
             spawn_dpi_stage_follower(handle.clone());
             {

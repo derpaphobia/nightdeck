@@ -35,7 +35,7 @@ GitHub Actions (`.github/workflows/build.yml`) builds Windows + Linux installers
 - Settings are files on the mouse, found through the active onboard profile (prop `6e` → `6eee` → header). Never hard-code file ids. Read, patch, write back. Never write a file built from scratch if it can be patched.
 - Polling: prop `01` on the receiver, 1–7 = 125–8000 Hz. The receiver resets afterwards (~5 s).
 - Every write is stored in the mouse's flash, so avoid needless writes (the backend skips unchanged files and props).
-- The Stream Deck button sends `01 00 00 02 00 04` on the event interface **and** types Ctrl+Alt+F12.
+- The Stream Deck button sends `01 00 00 02 00 04` on the event interface **and** types a key: Ctrl+Alt+F12 from the factory, which toggled things in League, so Nightdeck rewrites it to F24.
 
 ## Testing
 

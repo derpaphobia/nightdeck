@@ -42,11 +42,11 @@
 <section>
   <header class="head">
     <h2>Apps</h2>
-    <p class="muted">Link games and programs to a profile. Nightdeck switches to it when the program comes to the front.</p>
+    <p class="muted">Link games and programs to a profile. Nightdeck switches to it while the program is running, and back to your normal profile 20 seconds after it closes. Picking a profile by hand sticks until a linked program starts or closes.</p>
   </header>
 
   <div class="field">
-    <label for="auto">Switch automatically<span class="sub">Checks the program in front once a second</span></label>
+    <label for="auto">Switch automatically<span class="sub">Checks the running programs once a second</span></label>
     <input id="auto" type="checkbox" class="switch" checked={settings.autoSwitch} onchange={(e) => setAuto(e.currentTarget.checked)} />
   </div>
 
@@ -158,7 +158,7 @@
 
   <p class="hint foot">
     Each profile has its own buttons and deck, so the Stream Deck button can do something different in every game.
-    {#if onLinux}On Linux this works on X11, KDE and Hyprland. Other Wayland desktops don't say which window is in front.{/if}
+    {#if onLinux}On Linux the list of recent programs works on X11, KDE and Hyprland. Other Wayland desktops don't say which window is in front, so add programs by name there.{/if}
   </p>
 </section>
 

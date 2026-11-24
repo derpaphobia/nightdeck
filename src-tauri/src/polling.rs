@@ -76,7 +76,7 @@ pub fn step(last: Option<u32>, desired: u32) -> Option<u32> {
     (last != Some(desired)).then_some(desired)
 }
 
-fn running(sys: &mut System) -> Vec<Running> {
+pub fn running(sys: &mut System) -> Vec<Running> {
     sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
     sys.processes()
         .values()
