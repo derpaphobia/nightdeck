@@ -43,8 +43,11 @@ pub fn button_id(name: &str) -> Option<u8> {
 /// Mouse(1) … Mouse(5).
 const MOUSE_NAMES: [&str; 5] = ["left", "right", "middle", "back", "forward"];
 
+/// What the Stream Deck button types: F24, which nothing listens for.
+const STREAM_DECK_KEY: u8 = 0x73;
+
 enum Wanted {
-    /// Not Nightdeck's to write (left click, the Stream Deck button).
+    /// Not Nightdeck's to write (left click).
     Skip,
     /// The button's own function: no entry in the buttons file.
     Native,
@@ -53,8 +56,14 @@ enum Wanted {
 
 /// What a binding means on the mouse. `Err` is a message for the user.
 fn wanted(button: &str, label: &str, b: &Binding) -> Result<Wanted, String> {
-    if button == "left" || button == "streamDeck" {
+    if button == "left" {
         return Ok(Wanted::Skip);
+    }
+    if button == "streamDeck" {
+        // Nightdeck opens the deck from the button's own event. Out of the
+        // box it also types Ctrl+Alt+F12, which toggles things in games, so
+        // it types a key nothing uses instead.
+        return Ok(Wanted::Action(OnboardAction::Keys { modifiers: vec![], key: STREAM_DECK_KEY }));
     }
     let factory = || match button {
         "profile" => Wanted::Action(OnboardAction::Factory { sub: 1, value: 8 }),
@@ -313,6 +322,22 @@ mod tests {
     use crate::device::{Backend, DeviceError};
     use crate::profiles::{Binding, Profile};
 
+    /// Capture 16's mouse after Nightdeck's first apply: the Stream Deck
+    /// button types F24 instead of the factory Ctrl+Alt+F12.
+    fn fresh() -> fake::Shared {
+        let state = fake::capture_16();
+        {
+            let mut s = state.lock().unwrap();
+            s.files.insert(0x6d6d, fake::hex("6e 07 01 00 00 00 00 00 01 73"));
+            s.files.insert(0x6d70, fake::hex(&buttons_16_f24()));
+        }
+        state
+    }
+
+    fn buttons_16_f24() -> String {
+        fake::BUTTONS_16.replace("6d 6d 61 00", "6d 6d 41 00")
+    }
+
     fn mouse(state: &fake::Shared) -> Nightsword {
         Nightsword::with_transport(Box::new(fake::transport(state)))
     }
@@ -331,7 +356,7 @@ mod tests {
 
     #[test]
     fn bind_profile_button_to_b_writes_like_web_hub() {
-        let state = fake::capture_16();
+        let state = fresh();
         mouse(&state).apply_buttons(&binds(&[("profile", hotkey(&["B"]))])).unwrap();
         let s = state.lock().unwrap();
         let ids: Vec<u16> = s.writes.iter().map(|(id, _)| *id).collect();
@@ -340,7 +365,7 @@ mod tests {
         assert_eq!(s.writes[0].1, fake::hex("6e 07 01 00 00 00 00 00 01 05"));
         assert_eq!(
             s.writes[1].1,
-            fake::hex("3d ac 00 00 07 01 00 00 6a 6d 41 00 08 01 00 00 6b 6d 01 00 09 01 00 00 6c 6d 01 00 0a 01 00 00 6d 6d 61 00")
+            fake::hex("3d ac 00 00 07 01 00 00 6a 6d 41 00 08 01 00 00 6b 6d 01 00 09 01 00 00 6c 6d 01 00 0a 01 00 00 6d 6d 41 00")
         );
         // Handed back to the mouse at the end.
         assert_eq!(s.sets.last(), Some(&(1, 0x03, 1)));
@@ -348,7 +373,7 @@ mod tests {
 
     #[test]
     fn unchanged_bindings_write_nothing() {
-        let state = fake::capture_16();
+        let state = fresh();
         let b = binds(&[("profile", hotkey(&["B"])), ("back", Binding::Mouse { button: "middle".into() })]);
         mouse(&state).apply_buttons(&b).unwrap();
         let before = written(&state).len();
@@ -358,24 +383,24 @@ mod tests {
 
     #[test]
     fn factory_state_writes_nothing() {
-        let state = fake::capture_16();
+        let state = fresh();
         mouse(&state).apply_buttons(&BTreeMap::new()).unwrap();
         assert!(written(&state).is_empty());
     }
 
     #[test]
     fn restore_profile_button_default() {
-        let state = fake::capture_16();
+        let state = fresh();
         mouse(&state).apply_buttons(&binds(&[("profile", hotkey(&["B"]))])).unwrap();
         mouse(&state).apply_buttons(&BTreeMap::new()).unwrap();
         let s = state.lock().unwrap();
         assert_eq!(s.files[&0x6d6a], fake::hex("6e 07 04 01 00 00 00 00 08"));
-        assert_eq!(s.files[&0x6d70], fake::hex(fake::BUTTONS_16));
+        assert_eq!(s.files[&0x6d70], fake::hex(&buttons_16_f24()));
     }
 
     #[test]
     fn native_button_gets_new_action_file_and_flag() {
-        let state = fake::capture_16();
+        let state = fresh();
         mouse(&state).apply_buttons(&binds(&[("forward", hotkey(&["A"]))])).unwrap();
         let s = state.lock().unwrap();
         // Lowest id nobody uses: both profiles' trees end at 0x6d72, 0x6d75 is profile 1's lighting.
@@ -386,11 +411,11 @@ mod tests {
 
     #[test]
     fn native_button_back_to_default_deletes_its_action() {
-        let state = fake::capture_16();
+        let state = fresh();
         mouse(&state).apply_buttons(&binds(&[("forward", hotkey(&["A"]))])).unwrap();
         mouse(&state).apply_buttons(&BTreeMap::new()).unwrap();
         let s = state.lock().unwrap();
-        assert_eq!(s.files[&0x6d70], fake::hex(fake::BUTTONS_16));
+        assert_eq!(s.files[&0x6d70], fake::hex(&buttons_16_f24()));
         assert_eq!(s.files[&0x6d71], fake::hex(fake::FLAGS));
         assert_eq!(s.deletes, vec![0x6d73]);
         // The delete comes after the buttons file stopped pointing at it.
@@ -399,14 +424,32 @@ mod tests {
 
     #[test]
     fn nightdeck_action_types_f19_on_profile_button() {
-        let state = fake::capture_16();
+        let state = fresh();
         mouse(&state).apply_buttons(&binds(&[("profile", Binding::NextProfile)])).unwrap();
         assert_eq!(state.lock().unwrap().files[&0x6d6a], fake::hex("6e 07 01 00 00 00 00 00 01 6e"));
     }
 
     #[test]
-    fn modifier_combo_is_listed_in_profile_list() {
+    fn stream_deck_button_types_plain_f24_instead_of_ctrl_alt_f12() {
+        // Ctrl+Alt+F12 toggles things in games (League overlays). Nightdeck
+        // opens the deck from the button's own event, so the key is unused.
         let state = fake::capture_16();
+        mouse(&state).apply_buttons(&binds(&[("streamDeck", Binding::OpenDeck)])).unwrap();
+        let s = state.lock().unwrap();
+        assert_eq!(s.files[&0x6d6d], fake::hex("6e 07 01 00 00 00 00 00 01 73"));
+        assert!(s.files[&0x6d70].ends_with(&fake::hex("0a 01 00 00 6d 6d 41 00")));
+    }
+
+    #[test]
+    fn stream_deck_button_without_a_binding_also_drops_ctrl_alt() {
+        let state = fake::capture_16();
+        mouse(&state).apply_buttons(&BTreeMap::new()).unwrap();
+        assert_eq!(state.lock().unwrap().files[&0x6d6d], fake::hex("6e 07 01 00 00 00 00 00 01 73"));
+    }
+
+    #[test]
+    fn modifier_combo_is_listed_in_profile_list() {
+        let state = fresh();
         mouse(&state).apply_buttons(&binds(&[("profile", hotkey(&["Ctrl", "B"]))])).unwrap();
         let s = state.lock().unwrap();
         assert_eq!(s.files[&0x6d6a], fake::hex("6e 07 01 00 00 00 00 00 02 e0 05"));
@@ -415,7 +458,7 @@ mod tests {
 
     #[test]
     fn second_modifier_combo_is_refused() {
-        let state = fake::capture_16();
+        let state = fresh();
         let b = binds(&[("profile", hotkey(&["Ctrl", "B"])), ("dpiUp", hotkey(&["Ctrl", "C"]))]);
         let r = mouse(&state).apply_buttons(&b);
         let Err(DeviceError::Protocol(msg)) = r else { panic!("{r:?}") };
@@ -427,7 +470,7 @@ mod tests {
 
     #[test]
     fn timeout_mid_remap_leaves_onboard_mode() {
-        let state = fake::capture_16();
+        let state = fresh();
         state.lock().unwrap().fail_write = Some(0x6d70);
         let r = mouse(&state).apply_buttons(&binds(&[("profile", hotkey(&["B"]))]));
         assert!(r.is_err());
@@ -438,7 +481,7 @@ mod tests {
 
     #[test]
     fn import_reads_bindings() {
-        let state = fake::capture_16();
+        let state = fresh();
         state.lock().unwrap().files.insert(0x6d6a, fake::hex("6e 07 02 00 00 00 00 00 02"));
         let mut p = Profile::new("a".into(), "A".into());
         assert!(mouse(&state).import(&mut p));
@@ -450,7 +493,7 @@ mod tests {
 
     #[test]
     fn import_keeps_nightdeck_actions() {
-        let state = fake::capture_16();
+        let state = fresh();
         state.lock().unwrap().files.insert(0x6d6a, fake::hex("6e 07 01 00 00 00 00 00 01 6e"));
         let mut p = Profile::new("a".into(), "A".into());
         mouse(&state).import(&mut p);
@@ -461,7 +504,7 @@ mod tests {
     fn import_keeps_next_profile_over_the_factory_profile_switch() {
         // The mouse's factory action switches its own onboard profile, which
         // Nightdeck replaces with switching Nightdeck profiles.
-        let state = fake::capture_16();
+        let state = fresh();
         state.lock().unwrap().files.insert(0x6d6a, fake::hex("6e 07 04 01 00 00 00 00 08"));
         let mut p = Profile::new("a".into(), "A".into());
         mouse(&state).import(&mut p);
@@ -479,7 +522,7 @@ mod tests {
     fn combo_already_on_mouse_keeps_its_place() {
         // DPI up already has Ctrl+C on the mouse. Giving the profile button
         // (lower id) Ctrl+B must not leave two combinations with one listed.
-        let state = fake::capture_16();
+        let state = fresh();
         mouse(&state).apply_buttons(&binds(&[("dpiUp", hotkey(&["Ctrl", "C"]))])).unwrap();
         let b = binds(&[("dpiUp", hotkey(&["Ctrl", "C"])), ("profile", hotkey(&["Ctrl", "B"]))]);
         let r = mouse(&state).apply_buttons(&b);
@@ -495,7 +538,7 @@ mod tests {
     fn unreadable_other_profile_blocks_new_files() {
         // If the other profile's header can't be read, its files can't be
         // avoided, so no new action file may be created.
-        let state = fake::capture_16();
+        let state = fresh();
         state.lock().unwrap().files.insert(0x6d60, fake::hex("00 00 00 00"));
         let r = mouse(&state).apply_buttons(&binds(&[("forward", hotkey(&["A"]))]));
         assert!(r.is_err());
@@ -504,7 +547,7 @@ mod tests {
 
     #[test]
     fn import_buttons_only_touches_bindings() {
-        let state = fake::capture_16();
+        let state = fresh();
         state.lock().unwrap().files.insert(0x6d6a, fake::hex("6e 07 02 00 00 00 00 00 02"));
         let mut p = Profile::new("a".into(), "A".into());
         p.performance.sniper_dpi = 777;

@@ -143,5 +143,5 @@ Buttons bound to a Nightdeck action (next profile, open deck, deck actions) are 
 
 The Stream Deck button does two things when pressed:
 
-1. Sends `01 00 00 02 00 04` on interface 2 (and `01 00 00 02 00 00` on release). Nightdeck opens the deck 150 ms after the **release**: the mouse holds Ctrl+Alt down until then, and taking focus earlier left games thinking Ctrl and Alt were still held (keys stopped working after a double press).
-2. Types **Ctrl + Alt + F12** on the keyboard interface (its onboard action, file `6d68`). That's what Elgato's software listens for.
+1. Sends `01 00 00 02 00 04` on interface 2 (and `01 00 00 02 00 00` on release). The report carries every button's state as bits: left click is `01` in byte 4, the profile button `80` in byte 4, the Stream Deck button `04` in byte 5. Any button letting go sends the all-clear report, so Nightdeck opens the deck only when the Stream Deck bit goes from set to clear.
+2. Types **Ctrl + Alt + F12** on the keyboard interface (its onboard action, file `6d68`/`6d6d`, entry flag `61`). That's what Elgato's software listens for. In games it toggles things (in League it locked the keyboard and edge scrolling until pressed again), so Nightdeck rewrites it to type plain **F24** (`01 73`, flag `41`), which nothing listens for. Whether the event in step 1 survives that is to be confirmed on the mouse.

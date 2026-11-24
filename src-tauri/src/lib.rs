@@ -115,9 +115,9 @@ fn builtin_trigger() -> ReportTrigger {
 }
 
 /// `01 00 00 02 [buttons]`: every button's state as bits; the Stream Deck
-/// button is 04 in byte 5. Act on its release, not the press: the mouse types
-/// Ctrl+Alt+F12 while it's down, and a game that loses focus before the keys
-/// go up keeps thinking Ctrl and Alt are held. Any other button letting go
+/// button is 04 in byte 5. Act on its release, not the press, so the key the
+/// button types (F24 once Nightdeck has written it) is up before the deck
+/// shows. Any other button letting go
 /// sends the same all-clear report, so only a release after its press counts.
 fn deck_button_release() -> lab::ReleaseOf {
     lab::ReleaseOf::new(vec![0x01, 0x00, 0x00, 0x02], 5, 0x04)
