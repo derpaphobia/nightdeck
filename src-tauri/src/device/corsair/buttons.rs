@@ -45,6 +45,8 @@ const MOUSE_NAMES: [&str; 5] = ["left", "right", "middle", "back", "forward"];
 
 /// What the Stream Deck button types: F24, which nothing listens for.
 const STREAM_DECK_KEY: u8 = 0x73;
+/// What a disabled button types: F22, which nothing listens for.
+const DISABLED_KEY: u8 = 0x71;
 
 enum Wanted {
     /// Not Nightdeck's to write (left click).
@@ -77,7 +79,9 @@ fn wanted(button: &str, label: &str, b: &Binding) -> Result<Wanted, String> {
             .ok_or_else(|| format!("{label} can't run Nightdeck actions."))
     };
     Ok(match b {
-        Binding::Default | Binding::Disabled => factory(),
+        Binding::Default => factory(),
+        // Web Hub has no "off" action, so the button types a key nobody uses.
+        Binding::Disabled => Wanted::Action(OnboardAction::Keys { modifiers: vec![], key: DISABLED_KEY }),
         Binding::Mouse { button: m } => {
             let n = MOUSE_NAMES
                 .iter()
@@ -445,6 +449,14 @@ mod tests {
         let state = fake::capture_16();
         mouse(&state).apply_buttons(&BTreeMap::new()).unwrap();
         assert_eq!(state.lock().unwrap().files[&0x6d6d], fake::hex("6e 07 01 00 00 00 00 00 01 73"));
+    }
+
+    #[test]
+    fn disabled_button_types_f22_which_nothing_uses() {
+        // Web Hub has no "off" action, so an unused key stands in for it.
+        let state = fresh();
+        mouse(&state).apply_buttons(&binds(&[("profile", Binding::Disabled)])).unwrap();
+        assert_eq!(state.lock().unwrap().files[&0x6d6a], fake::hex("6e 07 01 00 00 00 00 00 01 71"));
     }
 
     #[test]

@@ -11,6 +11,7 @@
 
   const KINDS: { value: Binding["type"]; label: string; onMouse?: boolean }[] = [
     { value: "default", label: "Factory default" },
+    { value: "disabled", label: "Off (does nothing)" },
     { value: "mouse", label: "Mouse button" },
     { value: "hotkey", label: "Keyboard key or shortcut" },
     { value: "dpiUp", label: "DPI up", onMouse: true },

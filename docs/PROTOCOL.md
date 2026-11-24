@@ -139,7 +139,7 @@ Inside mouse host mode, Web Hub writes: the action file, `6eee`, the flags file,
 
 ### Nightdeck actions
 
-Buttons bound to a Nightdeck action (next profile, open deck, deck actions) are written to type F13–F21 (HID `68`–`70`), one key per button: right F13, middle F14, tilt left F15, tilt right F16, side front F17, side back F18, profile F19, DPI up F20, DPI down F21. Nightdeck registers those keys as global shortcuts.
+Buttons bound to a Nightdeck action (next profile, open deck, deck actions) are written to type F13–F21 (HID `68`–`70`), one key per button: right F13, middle F14, tilt left F15, tilt right F16, side front F17, side back F18, profile F19, DPI up F20, DPI down F21. Nightdeck registers those keys as global shortcuts. A button set to Off types F22 (`71`): Web Hub has no off action, and nothing listens for F22. Keys typed by the mouse don't reach Nightdeck while League is in front (seen 2026-11-24), so Nightdeck actions on buttons don't work there.
 
 The Stream Deck button does two things when pressed:
 
