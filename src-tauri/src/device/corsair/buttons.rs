@@ -19,8 +19,8 @@ use crate::profiles::{Binding, Profile};
 use crate::remote_keys::remote_key;
 
 /// Nightdeck's button names (src/lib/mouse.ts), the mouse's button ids and
-/// the names the UI shows. Ids 1–4 and 6 are not confirmed on the mouse yet;
-/// 5, 7, 8, 9, 10 are from the captures.
+/// the names the UI shows. 5, 7, 8, 9, 10 are from the captures; 1–4 and 6
+/// were confirmed on the mouse by binding each to a letter.
 pub const BUTTON_IDS: [(&str, u8, &str); 11] = [
     ("left", 0, "Left click"),
     ("right", 1, "Right click"),

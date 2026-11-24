@@ -117,7 +117,7 @@ Speed and direction are probably in the bytes after the effect id. **Unverified.
 
 ## Buttons
 
-Button ids: `05` = front side button (captures 11/12), `07` = profile, `08` = DPI up, `09` = DPI down, `0a` = Stream Deck button. Ids `00`–`04` and `06` are left, right, middle, the two tilts and the back side button, but **which is which is unconfirmed** (Nightdeck guesses 0 left, 1 right, 2 middle, 3 tilt left, 4 tilt right, 6 side back; check on the mouse).
+Button ids: `05` = front side button (captures 11/12), `07` = profile, `08` = DPI up, `09` = DPI down, `0a` = Stream Deck button. `00` = left, `01` = right, `02` = wheel click, `03` = wheel tilt left, `04` = wheel tilt right, `06` = back side button (`01`–`04` and `06` confirmed on the mouse 2026-11-24 by binding each to a letter).
 
 ### Button actions
 

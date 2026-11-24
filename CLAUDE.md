@@ -45,7 +45,7 @@ GitHub Actions (`.github/workflows/build.yml`) builds Windows + Linux installers
 
 ## Open work (in priority order)
 
-1. **On-device check of the mouse-basics branch** (checklist in `docs/superpowers/plans/2026-11-22-mouse-basics.md`, Task 10 step 3): saving settings, polling 1000 → 500 → 1000 with reconnect, polling per running game, button remaps, which DPI value is "up", and the unconfirmed button ids 1–4 and 6. Fix `BUTTON_IDS` in `device/corsair/buttons.rs` and docs/PROTOCOL.md with the results.
+1. **On-device check:** which DPI action value is "up" (`04 00` `02` vs `01`, docs/PROTOCOL.md). Everything else from the mouse-basics checklist, including the button ids, is confirmed.
 2. **Two key combinations in one profile:** capture 17 (two buttons on Ctrl+ combinations, then restore) to see how `6eee` lists more than one. Until then Nightdeck sends one combination per profile and says so.
 3. **Visual redesign** (its own project, through brainstorming first).
 4. Effect speed/direction, wired mode (USB-C), Medium lift-off (assumed 3).
