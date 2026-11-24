@@ -229,9 +229,9 @@ fn activate(app: &AppHandle, id: &str) -> Res<ApplyReport> {
     store.active_profile = id.to_string();
     save(&state, &store)?;
     drop(store);
-    let report = apply_profile(&state, &profile);
+    // Show the switch at once; sending to the mouse takes about a second.
     let _ = app.emit("profile-changed", id);
-    Ok(report)
+    Ok(apply_profile(&state, &profile))
 }
 
 #[tauri::command(async)]
@@ -284,12 +284,15 @@ fn unlink_app(state: State<AppState>, profile_id: String, exe: String) -> Res<St
 
 /// Checks the program in front once a second and switches profile when it
 /// changes to (or away from) a linked app.
+/// How often the program in front is checked. Cheap: no USB traffic.
+const APP_CHECK: Duration = Duration::from_millis(250);
+
 fn spawn_app_watcher(app: AppHandle) {
     std::thread::spawn(move || {
         let own_pid = std::process::id() as u64;
         let mut last: Option<String> = None;
         loop {
-            std::thread::sleep(Duration::from_secs(1));
+            std::thread::sleep(APP_CHECK);
             let Some(fg) = foreground::current() else { continue };
             // Our own windows (the deck, settings) don't count.
             if fg.pid == own_pid {

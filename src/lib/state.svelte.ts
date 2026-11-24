@@ -54,6 +54,16 @@ class AppModel {
     this.store = snap.store;
     this.device = snap.device;
     this.configPath = snap.configPath;
+    // A window hidden in the tray can miss a switch; catch up when it's back.
+    const editing = () => this.save.kind === "saving";
+    window.addEventListener("focus", async () => {
+      if (editing()) return;
+      const snap = await api.snapshot();
+      // Edits may have started while waiting; they win.
+      if (!editing() && snap.store.activeProfile !== this.store?.activeProfile) {
+        this.store = snap.store;
+      }
+    });
     on<string>("profile-changed", async (id) => {
       if (!this.store || this.store.activeProfile === id) return;
       // Save pending edits to the old profile before following the switch.
