@@ -532,14 +532,17 @@ fn toggle_deck(app: &AppHandle) {
         deck_focus::hide(&win);
         return;
     }
-    // Open on the monitor the cursor is on, centred.
+    // Open centred on the cursor, kept on the cursor's monitor.
     let placed = (|| {
         let cursor = app.cursor_position().ok()?;
         let monitor = app.monitor_from_point(cursor.x, cursor.y).ok()??;
         let size = win.outer_size().ok()?;
         let (mp, ms) = (monitor.position(), monitor.size());
-        let x = mp.x + (ms.width as i32 - size.width as i32) / 2;
-        let y = mp.y + (ms.height as i32 - size.height as i32) / 2;
+        let (x, y) = deck_origin(
+            (cursor.x as i32, cursor.y as i32),
+            (size.width, size.height),
+            (mp.x, mp.y, ms.width, ms.height),
+        );
         win.set_position(PhysicalPosition::new(x, y)).ok()
     })();
     if placed.is_none() {
@@ -547,6 +550,16 @@ fn toggle_deck(app: &AppHandle) {
     }
     let _ = win.emit("deck-opened", ());
     deck_focus::show(&win);
+}
+
+/// Top-left corner for the deck: centred on the cursor, but kept inside the
+/// monitor (x, y, width, height). All in physical pixels.
+fn deck_origin(cursor: (i32, i32), deck: (u32, u32), monitor: (i32, i32, u32, u32)) -> (i32, i32) {
+    let place = |c: i32, size: u32, start: i32, span: u32| {
+        let max = start + span as i32 - size as i32;
+        (c - size as i32 / 2).min(max).max(start)
+    };
+    (place(cursor.0, deck.0, monitor.0, monitor.2), place(cursor.1, deck.1, monitor.1, monitor.3))
 }
 
 fn hide_deck(app: &AppHandle) {
@@ -842,6 +855,27 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A 1920x1080 monitor at the origin and a 560x370 deck.
+    const SCREEN: (i32, i32, u32, u32) = (0, 0, 1920, 1080);
+    const DECK: (u32, u32) = (560, 370);
+
+    #[test]
+    fn deck_centres_on_the_cursor() {
+        assert_eq!(deck_origin((960, 540), DECK, SCREEN), (680, 355));
+    }
+
+    #[test]
+    fn deck_stays_on_screen_near_an_edge() {
+        assert_eq!(deck_origin((5, 5), DECK, SCREEN), (0, 0));
+        assert_eq!(deck_origin((1915, 1075), DECK, SCREEN), (1360, 710));
+    }
+
+    #[test]
+    fn deck_stays_on_a_second_monitor_left_of_the_first() {
+        let left = (-2560, 0, 2560, 1440);
+        assert_eq!(deck_origin((-2555, 700), DECK, left), (-2560, 515));
+    }
 
     #[test]
     fn mouse_button_keys_run_on_release_the_deck_shortcut_on_press() {

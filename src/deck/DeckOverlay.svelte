@@ -132,12 +132,12 @@
 
   .panel {
     position: fixed;
-    inset: 10px;
+    inset: 8px;
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    padding: 16px 18px 18px;
-    border-radius: 24px;
+    gap: 10px;
+    padding: 12px 14px 14px;
+    border-radius: 18px;
     background: rgb(30 34 41 / 0.94);
     border: 1px solid var(--seam);
     backdrop-filter: blur(24px);
@@ -184,7 +184,7 @@
     display: grid;
     grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
     grid-auto-rows: 1fr;
-    gap: 10px;
+    gap: 8px;
   }
 
   .key {
