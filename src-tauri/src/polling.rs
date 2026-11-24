@@ -69,6 +69,11 @@ impl Tracker {
         self.normal_since = None;
         Some(hz)
     }
+
+    /// The last change didn't reach the mouse: ask again next time.
+    pub fn failed(&mut self) {
+        self.last = None;
+    }
 }
 
 /// The rate to send now, or None if it was already asked for.
@@ -98,6 +103,7 @@ pub fn spawn_polling_watcher(app: AppHandle, change: fn(&AppHandle, u32) -> Resu
             }
         };
         let mut tracker = Tracker::default();
+        let mut failing = false;
         loop {
             let procs = running(&mut sys);
             let state = app.state::<crate::AppState>();
@@ -108,8 +114,15 @@ pub fn spawn_polling_watcher(app: AppHandle, change: fn(&AppHandle, u32) -> Resu
             };
             let conn = state.device.lock().connection();
             if let Some(hz) = tracker.next(conn, desired, normal, Instant::now()) {
-                if let Err(e) = change(&app, hz) {
-                    let _ = app.emit("action-error", e);
+                match change(&app, hz) {
+                    Ok(()) => failing = false,
+                    Err(e) => {
+                        tracker.failed();
+                        // It's tried again every second; say so once.
+                        if !std::mem::replace(&mut failing, true) {
+                            let _ = app.emit("action-error", e);
+                        }
+                    }
                 }
             }
             std::thread::sleep(Duration::from_secs(1));
@@ -203,6 +216,16 @@ mod tests {
         assert_eq!(t.next(Receiver, 8000, 8000, at(100)), None);
         assert_eq!(t.next(Receiver, 8000, 8000, at(110)), None);
         assert_eq!(t.next(Receiver, 8000, 8000, at(121)), Some(8000));
+    }
+
+    #[test]
+    fn a_change_that_failed_is_tried_again() {
+        use crate::device::Connection::Receiver;
+        let now = std::time::Instant::now();
+        let mut t = Tracker::default();
+        assert_eq!(t.next(Receiver, 8000, 8000, now), Some(8000));
+        t.failed();
+        assert_eq!(t.next(Receiver, 8000, 8000, now), Some(8000));
     }
 
     #[test]

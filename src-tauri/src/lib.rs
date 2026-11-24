@@ -394,7 +394,19 @@ fn change_polling(app: &AppHandle, hz: u32) -> Res<()> {
     if dev.polling() == Some(hz) {
         return Ok(());
     }
-    dev.set_polling(hz).map_err(err)?;
+    match dev.set_polling(hz) {
+        Err(device::DeviceError::Hid(_)) => {
+            // A stale USB handle: open the receiver again and try once more.
+            drop(dev);
+            reopen_device(&state);
+            dev = state.device.lock();
+            if dev.polling() == Some(hz) {
+                return Ok(());
+            }
+            dev.set_polling(hz).map_err(err)?;
+        }
+        r => r.map_err(err)?,
+    }
     if dev.connection() == Connection::Simulated {
         return Ok(());
     }
