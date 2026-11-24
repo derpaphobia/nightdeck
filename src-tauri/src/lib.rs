@@ -578,6 +578,17 @@ fn register_shortcuts(app: &AppHandle, deck_shortcut: &str) -> Res<()> {
         .map_err(|e| format!("Couldn't use \"{deck_shortcut}\" as a shortcut: {e}"))
 }
 
+/// Whether a shortcut event runs its binding. A mouse button's F13–F21 key
+/// runs on its release: what it does (switching profiles) can rewrite the
+/// mouse, and doing that while the mouse is still holding the key leaves the
+/// key stuck down, repeating forever. The deck shortcut opens on the press.
+fn acts_on(mouse_button: bool, state: ShortcutState) -> bool {
+    match state {
+        ShortcutState::Released => mouse_button,
+        ShortcutState::Pressed => !mouse_button,
+    }
+}
+
 /// Which button's F13–F21 key this shortcut is, if any.
 fn remote_button(shortcut: &Shortcut) -> Option<&'static str> {
     remote_keys::REMOTE_BUTTONS.into_iter().find(|b| {
@@ -704,8 +715,9 @@ pub fn run() {
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
                     eprintln!("[shortcut] {shortcut:?} {:?}", event.state());
-                    if event.state() == ShortcutState::Pressed {
-                        match remote_button(shortcut) {
+                    let button = remote_button(shortcut);
+                    if acts_on(button.is_some(), event.state()) {
+                        match button {
                             Some(button) => run_binding(app, button),
                             None => toggle_deck(app),
                         }
@@ -833,6 +845,14 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mouse_button_keys_run_on_release_the_deck_shortcut_on_press() {
+        assert!(acts_on(true, ShortcutState::Released));
+        assert!(!acts_on(true, ShortcutState::Pressed));
+        assert!(acts_on(false, ShortcutState::Pressed));
+        assert!(!acts_on(false, ShortcutState::Released));
+    }
 
     #[test]
     fn deck_button_fires_on_its_own_release_only() {
