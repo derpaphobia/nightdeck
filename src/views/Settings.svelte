@@ -1,11 +1,16 @@
 <script lang="ts">
   import KeyCapture from "../components/KeyCapture.svelte";
+  import { inTauri } from "../lib/api";
   import { app } from "../lib/state.svelte";
   import type { Settings } from "../lib/types";
 
   let draft = $state<Settings>($state.snapshot(app.store!.settings));
   let error = $state("");
   let saved = $state(false);
+  let version = $state("");
+  if (inTauri) {
+    import("@tauri-apps/api/app").then(({ getVersion }) => getVersion()).then((v) => (version = v));
+  }
 
   // The global-shortcut library names the Windows/Super key "Super".
   const toShortcut = (keys: string[]) => keys.map((k) => (k === "Meta" ? "Super" : k)).join("+");
@@ -51,6 +56,13 @@
     <span class="label">Settings file</span>
     <code class="path">{app.configPath}</code>
   </div>
+
+  {#if version}
+    <div class="field">
+      <span class="label">Version</span>
+      <span class="muted">Nightdeck {version}</span>
+    </div>
+  {/if}
 
   <div class="row foot">
     <button type="button" class="btn primary" onclick={save}>Save settings</button>

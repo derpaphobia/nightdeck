@@ -1,5 +1,7 @@
 <script lang="ts">
+  import Cluster from "./components/Cluster.svelte";
   import MouseDiagram from "./components/MouseDiagram.svelte";
+  import ProfileSwitcher from "./components/ProfileSwitcher.svelte";
   import { inTauri } from "./lib/api";
   import { app, type Tab } from "./lib/state.svelte";
   import Apps from "./views/Apps.svelte";
@@ -16,8 +18,8 @@
     { id: "buttons", label: "Buttons" },
     { id: "deck", label: "Deck" },
     { id: "apps", label: "Apps" },
-    { id: "lab", label: "Lab" },
     { id: "settings", label: "Settings" },
+    { id: "lab", label: "Lab" },
   ];
 
   const CONNECTION = { simulated: "Simulated", receiver: "Wireless receiver", cable: "USB cable", bluetooth: "Bluetooth" };
@@ -32,24 +34,6 @@
   const profile = $derived(app.profile);
   const device = $derived(app.device);
   const stage = $derived(profile ? profile.performance.dpiStages[profile.performance.activeStage] : null);
-
-  let renaming = $state(false);
-  let nameDraft = $state("");
-
-  async function newProfile() {
-    const n = app.store!.profiles.length + 1;
-    await app.createProfile(`Profile ${n}`, true);
-    nameDraft = app.profile!.name;
-    renaming = true;
-  }
-
-  function commitRename() {
-    if (profile && nameDraft.trim()) {
-      profile.name = nameDraft.trim();
-      app.touch();
-    }
-    renaming = false;
-  }
 
   function selectButton(id: string) {
     app.selectedButton = id;
@@ -69,98 +53,11 @@
   </main>
 {:else if app.store && profile}
   <div class="shell" style:--accent={app.accent.accent} style:--on-accent={app.accent.onAccent}>
-    <aside class="rail">
-      <div class="profiles">
-        <p class="plabel" id="profile-label">Active profile</p>
-        {#if renaming}
-          <!-- svelte-ignore a11y_autofocus -->
-          <input
-            class="rename"
-            aria-label="Profile name"
-            bind:value={nameDraft}
-            autofocus
-            onkeydown={(e) => {
-              if (e.key === "Enter") commitRename();
-              if (e.key === "Escape") renaming = false;
-            }}
-            onblur={commitRename}
-          />
-        {:else}
-          <select
-            class="picker"
-            aria-labelledby="profile-label"
-            value={app.store.activeProfile}
-            onchange={(e) => app.switchProfile(e.currentTarget.value)}
-          >
-            {#each app.store.profiles as p (p.id)}
-              <option value={p.id}>{p.name}</option>
-            {/each}
-          </select>
-        {/if}
-        <div class="pactions">
-          <button type="button" class="btn quiet" onclick={newProfile}>New</button>
-          <button
-            type="button"
-            class="btn quiet"
-            onclick={() => {
-              nameDraft = profile.name;
-              renaming = true;
-            }}>Rename</button
-          >
-          <button
-            type="button"
-            class="btn quiet"
-            disabled={app.store.profiles.length < 2}
-            onclick={() => app.deleteProfile(profile.id)}>Delete</button
-          >
-        </div>
-        <button type="button" class="linked" onclick={() => (app.tab = "apps")}>
-          {profile.apps.length
-            ? `Switches on ${profile.apps[0]}${profile.apps.length > 1 ? ` and ${profile.apps.length - 1} more` : ""}`
-            : "Not linked to any app"}
-        </button>
-      </div>
+    <header class="top">
+      <p class="wordmark display"><i aria-hidden="true"></i>Nightdeck</p>
+      <ProfileSwitcher />
+      <p class="note">Nightdeck switches profile by itself when a linked game runs</p>
 
-      <div class="figure">
-        <MouseDiagram
-          lighting={profile.lighting}
-          dpiColor={stage?.color ?? "#ffffff"}
-          selected={app.tab === "buttons" ? app.selectedButton : null}
-          onselect={selectButton}
-        />
-      </div>
-
-      <dl class="readout">
-        <div>
-          <dt>DPI</dt>
-          <dd class="dpi"><span class="dot" style:background={stage?.color}></span>{stage?.dpi ?? "–"}</dd>
-        </div>
-        <div>
-          <dt>Polling</dt>
-          <dd>{device?.pollingHz ?? app.store.settings.pollingHz} Hz</dd>
-        </div>
-        {#if device?.battery}
-          <div>
-            <dt>Battery</dt>
-            <dd class="batt">
-              <span class="meter" style:--p="{device.battery.percent}%" class:low={device.battery.percent <= 15}></span>
-              {device.battery.percent} %{device.battery.charging ? ", charging" : ""}
-            </dd>
-          </div>
-        {/if}
-      </dl>
-
-      <div class="device">
-        <p>{app.reconnecting ? "Reconnecting…" : (device?.name ?? "Looking for the mouse")}</p>
-        <p class="muted">{device ? CONNECTION[device.connection] : ""}</p>
-        {#if device && !device.protocolReady}
-          <p class="notice">
-            Connected. Settings are kept in Nightdeck until the USB captures are decoded, then they're sent to the mouse.
-          </p>
-        {/if}
-      </div>
-
-      {#if version}<p class="version">Nightdeck {version}</p>{/if}
       <p class="status" aria-live="polite">
         {#if app.switched}
           Switched to {app.switched}
@@ -172,12 +69,53 @@
           <span class="err">{app.save.message}</span>
         {/if}
       </p>
+      <p class="conn" class:off={!device || app.reconnecting}>
+        <b aria-hidden="true"></b>
+        {#if app.reconnecting}
+          Reconnecting…
+        {:else if device}
+          {device.name}, {CONNECTION[device.connection].toLowerCase()}
+        {:else}
+          Looking for the mouse
+        {/if}
+      </p>
+    </header>
+
+    <aside class="stage" aria-label="Your mouse">
+      <div class="figure">
+        <MouseDiagram
+          lighting={profile.lighting}
+          dpiColor={stage?.color ?? "#ffffff"}
+          selected={app.tab === "buttons" ? app.selectedButton : null}
+          onselect={selectButton}
+        />
+      </div>
+
+      <Cluster
+        dpi={stage?.dpi ?? null}
+        stageIndex={profile.performance.activeStage}
+        stageCount={profile.performance.dpiStages.length}
+        stageColor={stage?.color ?? "#ffffff"}
+        pollingHz={device?.pollingHz ?? app.store.settings.pollingHz}
+        battery={device?.battery ?? null}
+      />
+
+      {#if device && !device.protocolReady}
+        <p class="notice">
+          Connected. Settings are kept in Nightdeck until the USB captures are decoded, then they're sent to the mouse.
+        </p>
+      {/if}
     </aside>
 
-    <div class="main">
+    <div class="work">
       <nav class="tabs" aria-label="Sections">
         {#each TABS as t (t.id)}
-          <button type="button" aria-current={app.tab === t.id ? "page" : undefined} onclick={() => (app.tab = t.id)}>
+          <button
+            type="button"
+            class:lab={t.id === "lab"}
+            aria-current={app.tab === t.id ? "page" : undefined}
+            onclick={() => (app.tab = t.id)}
+          >
             {t.label}
           </button>
         {/each}
@@ -209,210 +147,171 @@
 <style>
   .shell {
     display: grid;
-    grid-template-columns: 320px 1fr;
+    grid-template-columns: clamp(330px, 37vw, 440px) minmax(0, 1fr);
+    grid-template-rows: 52px minmax(0, 1fr);
     height: 100vh;
+    background: var(--obsidian);
   }
 
-  .rail {
-    background: var(--slate);
-    border-right: 1px solid var(--seam);
-    padding: 20px 24px;
-    display: flex;
-    flex-direction: column;
-    gap: 18px;
-    overflow: auto;
-  }
+  /* ---------- top bar ---------- */
 
-  .profiles {
-    display: grid;
-    gap: 4px;
-  }
-
-  .plabel {
-    font-size: var(--t-sm);
-    color: var(--fog);
-  }
-
-  .picker,
-  .rename {
-    font-size: var(--t-lg);
-    font-weight: 600;
-    background: transparent;
-    border-color: transparent;
-    padding: 6px 8px;
-    margin-left: -8px;
-    cursor: pointer;
-  }
-
-  .picker:hover {
-    border-color: var(--seam);
-  }
-
-  .rename {
-    border-color: var(--accent);
-    cursor: text;
-  }
-
-  .linked {
-    justify-self: start;
-    border: 0;
-    background: none;
-    padding: 2px 0;
-    color: var(--fog);
-    font-size: var(--t-sm);
-    cursor: pointer;
-    text-align: left;
-  }
-
-  .linked:hover {
-    color: var(--frost);
-  }
-
-  .pactions {
-    display: flex;
-    margin-left: -14px;
-  }
-
-  .pactions .btn {
-    padding: 3px 14px;
-    font-size: var(--t-sm);
-  }
-
-  .figure {
-    display: grid;
-    place-items: center;
-    padding: 14px 0 6px;
-  }
-
-  .readout {
-    margin: 0;
-    display: grid;
-    gap: 0;
-  }
-
-  .readout > div {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    padding: 9px 0;
-    border-top: 1px solid var(--seam);
-  }
-
-  dt {
-    color: var(--fog);
-  }
-
-  dd {
-    margin: 0;
+  .top {
+    grid-column: 1 / -1;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 18px;
+    padding: 0 22px;
+    border-bottom: 1px solid var(--edge);
+    min-width: 0;
+    white-space: nowrap;
   }
 
-  .dpi {
-    font-size: var(--t-xl);
+  .wordmark {
+    font-size: 17px;
     font-weight: 600;
-    letter-spacing: -0.02em;
+    letter-spacing: 0.02em;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-right: 20px;
   }
 
-  .dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
+  .wordmark i {
+    width: 9px;
+    height: 9px;
+    background: var(--accent);
+    transform: rotate(45deg);
+    box-shadow: 0 0 10px var(--accent);
   }
 
-  .meter {
-    width: 34px;
-    height: 12px;
-    border-radius: 3px;
-    border: 1px solid var(--fog);
-    background: linear-gradient(to right, var(--frost) var(--p), transparent var(--p));
-    background-clip: content-box;
-    padding: 1px;
-  }
-
-  .meter.low {
-    background-image: linear-gradient(to right, var(--danger) var(--p), transparent var(--p));
-  }
-
-  .device {
-    display: grid;
-    gap: 2px;
-  }
-
-  .notice {
-    margin-top: 10px;
+  .note {
+    color: var(--etch);
     font-size: var(--t-sm);
-    color: var(--fog);
-    border-left: 2px solid var(--accent);
-    padding-left: 10px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
   }
 
-  .version {
-    margin-top: auto;
-    font-size: var(--t-sm);
-    color: var(--dim);
+  @media (max-width: 1100px) {
+    .note {
+      display: none;
+    }
   }
 
   .status {
+    margin-left: auto;
+    color: var(--etch);
     font-size: var(--t-sm);
-    color: var(--fog);
-    min-height: 1.4em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
   }
 
   .err {
     color: var(--danger);
   }
 
-  .main {
+  .conn {
     display: flex;
-    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    color: var(--etch);
+    font-size: var(--t-sm);
+    flex: none;
+  }
+
+  .conn b {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #6fd3a0;
+    box-shadow: 0 0 6px #6fd3a0;
+  }
+
+  .conn.off b {
+    background: var(--dim);
+    box-shadow: none;
+  }
+
+  /* ---------- stage: the mouse, lit ---------- */
+
+  .stage {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto auto;
+    gap: 14px;
+    padding: 0 22px 22px;
+    border-right: 1px solid var(--edge);
+    background:
+      radial-gradient(60% 45% at 50% 42%, color-mix(in oklab, var(--accent) 16%, transparent), transparent 70%),
+      var(--obsidian);
+    transition: background 0.6s;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .figure {
+    display: grid;
+    place-items: center;
+    min-height: 0;
+    padding-top: 14px;
+  }
+
+  .notice {
+    font-size: var(--t-sm);
+    color: var(--etch);
+    border-left: 2px solid var(--accent);
+    padding-left: 10px;
+  }
+
+  /* ---------- work side ---------- */
+
+  .work {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
     min-width: 0;
+    min-height: 0;
   }
 
   .tabs {
     display: flex;
-    gap: 4px;
-    padding: 14px 32px 0;
-    border-bottom: 1px solid var(--seam);
+    gap: clamp(16px, 2vw, 26px);
+    padding: 18px 34px 0;
   }
 
   .tabs button {
     border: 0;
-    background: transparent;
-    color: var(--fog);
-    padding: 10px 14px 12px;
+    background: none;
+    color: var(--etch);
+    padding: 0 0 12px;
     cursor: pointer;
     position: relative;
   }
 
-  .tabs button:hover {
-    color: var(--frost);
-  }
-
+  .tabs button:hover,
   .tabs button[aria-current="page"] {
     color: var(--frost);
   }
 
-  .tabs button[aria-current="page"]::after {
+  .tabs button[aria-current="page"]::before {
     content: "";
     position: absolute;
-    left: 14px;
-    right: 14px;
-    bottom: -1px;
-    height: 2px;
+    left: -11px;
+    top: 8px;
+    width: 5px;
+    height: 5px;
     background: var(--accent);
-    border-radius: 2px;
+    transform: rotate(45deg);
+    box-shadow: 0 0 8px var(--accent);
   }
 
-  .tabs button:last-child {
+  .tabs .lab {
     margin-left: auto;
+    color: var(--dim);
   }
 
   .view {
-    flex: 1;
     overflow: auto;
-    padding: 32px 40px 48px;
+    padding: 26px 34px 40px;
   }
 
   .view > :global(section) {
