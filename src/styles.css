@@ -1,19 +1,31 @@
 @import "@fontsource-variable/familjen-grotesk";
+@import "@fontsource/chakra-petch/500.css";
+@import "@fontsource/chakra-petch/600.css";
 
 :root {
-  /* Base palette: cool basalt greys. The accent is set at runtime from the
-     mouse's lighting colour (see accentFrom in lib/mouse.ts). */
-  --basalt: #1e2229;
-  --slate: #262b33;
-  --slate-hi: #2e343e;
-  --seam: #3a414d;
-  --frost: #e8ebef;
-  --fog: #98a1ae;
-  --dim: #6b7481;
+  /* Lit hardware palette: a dark room, matte shell surfaces, recessed
+     grooves. The one accent is the mouse's lighting colour, set at runtime
+     (see accentFrom in lib/mouse.ts). */
+  --obsidian: #14181e;
+  --housing: #1b2028;
+  --groove: #10141a;
+  --edge: #2a313b;
+  --etch: #7f8896;
+  --frost: #e7eaee;
+  --cut: 10px;
+
+  /* Older names, kept so every view and the deck overlay read the new palette. */
+  --basalt: var(--obsidian);
+  --slate: var(--housing);
+  --slate-hi: #222833;
+  --seam: var(--edge);
+  --fog: var(--etch);
+  --dim: #5c6470;
   --danger: #ff7a6b;
   --accent: hsl(207 100% 62%);
   --on-accent: #15181d;
 
+  --font-display: "Chakra Petch", "Familjen Grotesk Variable", "Segoe UI", sans-serif;
   --font: "Familjen Grotesk Variable", "Segoe UI Variable", "Segoe UI", Cantarell, system-ui, sans-serif;
   --t-sm: 0.8125rem;
   --t-md: 0.9375rem;
@@ -63,9 +75,9 @@ input[type="password"],
 input:not([type]),
 textarea,
 select {
-  background: var(--basalt);
-  border: 1px solid var(--seam);
-  border-radius: var(--r-control);
+  background: var(--groove);
+  border: 1px solid var(--edge);
+  border-radius: 2px;
   padding: 7px 10px;
   min-width: 0;
   user-select: text;
@@ -88,8 +100,24 @@ h1,
 h2,
 h3 {
   margin: 0;
-  font-weight: 620;
-  letter-spacing: -0.01em;
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+/* ---------- Shapes ---------- */
+
+.chamfer {
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+}
+
+.groove {
+  background: var(--groove);
+}
+
+.display {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
 }
 
 h2 {
@@ -117,19 +145,22 @@ p {
 /* ---------- Buttons ---------- */
 
 .btn {
+  --cut: 6px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border: 1px solid var(--seam);
-  background: var(--slate-hi);
-  border-radius: var(--r-control);
+  border: 1px solid var(--edge);
+  background: var(--housing);
+  border-radius: 0;
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
   padding: 7px 14px;
   cursor: pointer;
   white-space: nowrap;
 }
 
 .btn:hover {
-  border-color: var(--fog);
+  border-color: var(--etch);
+  background: var(--slate-hi);
 }
 
 .btn.primary {
@@ -139,7 +170,8 @@ p {
   font-weight: 600;
 }
 
-.btn.quiet {
+.btn.quiet,
+.btn.quiet:hover {
   background: transparent;
   border-color: transparent;
   color: var(--fog);
@@ -161,21 +193,22 @@ p {
 /* ---------- Segmented control ---------- */
 
 .seg {
+  --cut: 10px;
   display: inline-flex;
-  background: var(--basalt);
-  border: 1px solid var(--seam);
-  border-radius: var(--r-control);
-  padding: 3px;
+  background: var(--groove);
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+  padding: 4px;
   gap: 2px;
   flex-wrap: wrap;
   justify-self: start;
 }
 
 .seg button {
+  --cut: 6px;
   border: 0;
   background: transparent;
-  padding: 5px 12px;
-  border-radius: 6px;
+  padding: 8px 16px 7px;
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
   cursor: pointer;
   color: var(--fog);
 }
@@ -184,8 +217,12 @@ p {
   color: var(--frost);
 }
 
+.seg button:focus-visible {
+  outline-offset: -2px;
+}
+
 .seg button[aria-pressed="true"] {
-  background: var(--slate-hi);
+  background: var(--housing);
   color: var(--frost);
   box-shadow: inset 0 -2px 0 var(--accent);
 }
@@ -196,7 +233,7 @@ p {
   appearance: none;
   width: 38px;
   height: 22px;
-  border-radius: 11px;
+  border-radius: 3px;
   background: var(--seam);
   position: relative;
   cursor: pointer;
@@ -212,7 +249,7 @@ p {
   left: 3px;
   width: 16px;
   height: 16px;
-  border-radius: 50%;
+  border-radius: 2px;
   background: var(--frost);
   transition: transform 120ms;
 }
