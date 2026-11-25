@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Nightdeck — lit hardware mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600&family=Familjen+Grotesk:wght@400..700&display=swap" rel="stylesheet">
+<style>
+  /* Throwaway mockup of the "lit hardware" direction. Not app code. */
+  :root {
+    --obsidian: #14181e;   /* the room: everything unlit */
+    --housing: #1b2028;    /* matte shell surfaces */
+    --groove: #10141a;     /* recesses controls sit in */
+    --edge: #2a313b;       /* moulded edges, catches a little light */
+    --etch: #7f8896;       /* engraved labels */
+    --frost: #e7eaee;      /* readable text */
+    --light: #4fa3ff;      /* the mouse's lighting colour, set live */
+    --cut: 10px;           /* the chamfer */
+    --display: "Chakra Petch", sans-serif;
+    --ui: "Familjen Grotesk", "Segoe UI", sans-serif;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; }
+  body { display: grid; place-items: center; font: 15px/1.45 var(--ui); color: var(--frost); }
+  button { font: inherit; color: inherit; }
+
+  .window {
+    width: 1180px; height: 760px; background: var(--obsidian);
+    display: grid; grid-template-columns: 440px 1fr; grid-template-rows: 52px 1fr;
+    overflow: hidden; position: relative;
+  }
+
+  .chamfer {
+    clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+  }
+
+  /* ---------- top strip ---------- */
+  .top {
+    grid-column: 1 / -1; display: flex; align-items: center; gap: 18px;
+    padding: 0 22px; border-bottom: 1px solid var(--edge);
+  }
+  .wordmark { font: 600 17px var(--display); letter-spacing: 0.02em; display: flex; align-items: center; gap: 9px; }
+  .wordmark i {
+    width: 9px; height: 9px; background: var(--light); transform: rotate(45deg);
+    box-shadow: 0 0 10px var(--light);
+  }
+  .pswitch { position: relative; margin-left: 20px; }
+  .pbtn {
+    display: flex; align-items: center; gap: 10px; border: 0; background: var(--groove); padding: 7px 12px 7px 10px;
+    cursor: pointer; --cut: 7px; min-width: 190px; font-weight: 600;
+  }
+  .pbtn:hover, .pbtn[aria-expanded="true"] { background: var(--housing); }
+  .pbtn .caret { margin-left: auto; width: 7px; height: 7px; border-right: 1.5px solid var(--etch); border-bottom: 1.5px solid var(--etch); transform: rotate(45deg) translate(-2px, -2px); }
+  .chip { width: 10px; height: 10px; background: var(--c); flex: none; clip-path: polygon(3px 0,100% 0,100% calc(100% - 3px),calc(100% - 3px) 100%,0 100%,0 3px); }
+  .pmenu {
+    position: absolute; top: calc(100% + 6px); left: 0; width: 320px; z-index: 10; background: var(--housing);
+    --cut: 12px; padding: 8px; box-shadow: 0 18px 40px #0009; display: grid; gap: 2px;
+  }
+  .pmenu[hidden] { display: none; }
+  .pmenu input {
+    background: var(--groove); border: 1px solid transparent; color: var(--frost); padding: 8px 10px; margin-bottom: 6px;
+    font: inherit; outline: none;
+  }
+  .pmenu input:focus { border-color: var(--light); }
+  .pmenu .group { color: var(--etch); font-size: 12px; padding: 8px 10px 4px; }
+  .pmenu .list { max-height: 330px; overflow: auto; display: grid; gap: 1px; }
+  .prow {
+    display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 10px; border: 0; background: transparent;
+    padding: 7px 10px; text-align: left; cursor: pointer; --cut: 6px;
+  }
+  .prow:hover { background: #232933; }
+  .prow small { display: block; color: var(--etch); font-size: 12px; }
+  .prow[aria-current="true"] { background: var(--groove); }
+  .prow[aria-current="true"]::after { content: "On"; color: var(--light); font-size: 12px; }
+  .pmenu .foot { display: flex; gap: 6px; border-top: 1px solid var(--edge); margin-top: 6px; padding-top: 8px; }
+  .pmenu .foot button { border: 0; background: transparent; color: var(--etch); padding: 6px 10px; cursor: pointer; }
+  .pmenu .foot button:hover { color: var(--frost); background: #232933; }
+  .pmenu .empty { color: var(--etch); padding: 10px; font-size: 13px; }
+  .link-note { color: var(--etch); font-size: 13px; }
+  .conn { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--etch); font-size: 13px; }
+  .conn b { width: 6px; height: 6px; border-radius: 50%; background: #6fd3a0; box-shadow: 0 0 6px #6fd3a0; }
+
+  /* ---------- the stage: the mouse, lit ---------- */
+  .stage {
+    position: relative; display: grid; grid-template-rows: 1fr auto; border-right: 1px solid var(--edge);
+    background:
+      radial-gradient(60% 45% at 50% 42%, color-mix(in oklab, var(--light) 16%, transparent), transparent 70%),
+      var(--obsidian);
+    transition: background 0.6s;
+  }
+  .mouse-wrap { display: grid; place-items: center; padding-top: 4px; }
+  .tilt { width: 340px; height: 470px; display: grid; place-items: center; }
+  .model {
+    position: relative; width: 240px; height: 400px; 
+    transform: scale(1.08);
+  }
+  .model > * { position: absolute; inset: 0; width: 240px; height: 400px; overflow: visible; }
+  .spill { inset: -40px -50px !important; width: auto !important; height: auto !important; opacity: 0.6; background: radial-gradient(closest-side, color-mix(in oklab, var(--light) 60%, transparent), transparent 85%); }
+  .breathe .spill { animation: breathe 5s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: 0.2; } }
+  .shadow { inset: 10px 0 -6px 14px !important; width: auto !important; height: auto !important; border-radius: 45%; background: radial-gradient(closest-side, #000c, transparent); }
+  .face .shell { fill: #262c35; }
+  .face .dome { fill: url(#dome); }
+  .face .edge { fill: url(#edge); }
+  .face .underglow { fill: var(--light); opacity: 0.55; }
+  .lights-off .underglow { visibility: hidden; }
+  .face .rim { fill: none; stroke: var(--light); stroke-opacity: 0.55; stroke-width: 1; }
+  .face .strip { fill: #191d23; }
+  .face .crease { fill: none; stroke: #15191e; stroke-width: 1.6; }
+  .face .catch { fill: none; stroke: #ffffff; stroke-opacity: 0.07; stroke-width: 1; }
+  .face .key { fill: #2b313b; stroke: #15191e; stroke-width: 1; }
+  .face .wheel { fill: #333a45; stroke: #15191e; stroke-width: 1; }
+  .face .rib { stroke: #1d2229; stroke-width: 1.4; }
+  .face .wheel-light { fill: none; stroke: var(--light); stroke-width: 1.4; }
+  .face .dpi { fill: var(--stage); }
+  .face .logo { fill: var(--light); }
+  .face .logo-cut { fill: #262c35; }
+  .lights-off .spill, .lights-off .rim, .lights-off .wheel-light, .lights-off .logo { visibility: hidden; }
+
+  /* instrument cluster */
+  .cluster {
+    margin: 0 22px 22px; background: var(--groove); display: grid;
+    grid-template-columns: 1.5fr 1.2fr 1fr; --cut: 14px; white-space: nowrap;
+    box-shadow: inset 0 1px 0 #0a0d11, inset 0 -1px 0 var(--edge);
+  }
+  .gauge { padding: 16px 16px 14px; display: grid; gap: 2px; }
+  .gauge + .gauge { border-left: 1px solid #1c222a; }
+  .gauge .value { font: 500 38px/1 var(--display); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+  .gauge .value small { font-size: 15px; color: var(--etch); margin-left: 4px; letter-spacing: 0; }
+  .gauge .what { color: var(--etch); font-size: 13px; }
+  .gauge.dpi .value { color: var(--frost); text-shadow: 0 0 18px color-mix(in oklab, var(--stage) 45%, transparent); }
+  .pips { display: flex; gap: 4px; margin-top: 6px; }
+  .pips span { width: 18px; height: 4px; background: #252c35; }
+  .pips span.on { background: var(--stage); box-shadow: 0 0 6px var(--stage); }
+  .cells { display: flex; gap: 3px; margin-top: 6px; }
+  .cells span { width: 9px; height: 10px; background: #252c35; }
+  .cells span.on { background: var(--frost); }
+
+  /* ---------- the work side ---------- */
+  .work { display: grid; grid-template-rows: auto 1fr; min-width: 0; }
+  nav { display: flex; gap: 26px; padding: 18px 34px 0; }
+  nav button {
+    border: 0; background: none; color: var(--etch); padding: 0 0 12px; cursor: pointer; position: relative; font-size: 15px;
+  }
+  nav button:hover { color: var(--frost); }
+  nav button[aria-current="page"] { color: var(--frost); }
+  nav button[aria-current="page"]::before {
+    content: ""; position: absolute; left: -11px; top: 7px; width: 5px; height: 5px; background: var(--light);
+    transform: rotate(45deg); box-shadow: 0 0 8px var(--light);
+  }
+  .page { padding: 26px 34px 30px; overflow: auto; }
+  .page[hidden] { display: none; }
+  h2 { font: 600 26px/1.1 var(--display); margin: 0 0 4px; letter-spacing: 0.005em; }
+  .lede { color: var(--etch); margin: 0 0 26px; max-width: 58ch; }
+  h3 { font-size: 15px; font-weight: 600; margin: 0 0 10px; }
+  .block { margin-bottom: 30px; }
+
+  /* DPI stages as detents in a groove */
+  .stages { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; background: var(--groove); padding: 6px; --cut: 12px; }
+  .stages button {
+    border: 0; background: transparent; padding: 12px 12px 10px; text-align: left; cursor: pointer;
+    display: grid; gap: 6px; --cut: 8px; position: relative;
+  }
+  .stages button:hover { background: #161b22; }
+  .stages button[aria-pressed="true"] { background: var(--housing); box-shadow: inset 0 1px 0 var(--edge); }
+  .stages .n { font: 500 22px/1 var(--display); font-variant-numeric: tabular-nums; }
+  .stages .led { width: 100%; height: 3px; background: var(--c); opacity: 0.35; }
+  .stages button[aria-pressed="true"] .led { opacity: 1; box-shadow: 0 0 8px var(--c); }
+  .stages .k { color: var(--etch); font-size: 12px; }
+
+  /* log rail */
+  .rail { position: relative; height: 34px; margin: 16px 4px 0; }
+  .rail .line { position: absolute; left: 0; right: 0; top: 10px; height: 2px; background: var(--edge); }
+  .rail .tick { position: absolute; top: 18px; transform: translateX(-50%); color: var(--etch); font: 12px var(--display); }
+  .rail .tick::before { content: ""; position: absolute; left: 50%; top: -10px; width: 1px; height: 6px; background: #3a424e; }
+  .rail .m { position: absolute; top: 5px; width: 12px; height: 12px; transform: translateX(-50%) rotate(45deg); background: var(--groove); border: 2px solid var(--c); }
+  .rail .m.on { background: var(--c); box-shadow: 0 0 10px var(--c); }
+
+  /* polling as a detent selector */
+  .detents { display: grid; grid-template-columns: repeat(7, 1fr); background: var(--groove); padding: 4px; gap: 2px; --cut: 10px; }
+  .detents button {
+    border: 0; background: transparent; padding: 10px 0 9px; cursor: pointer; color: var(--etch);
+    font: 500 15px var(--display); --cut: 6px; font-variant-numeric: tabular-nums;
+  }
+  .detents button:hover { color: var(--frost); }
+  .detents button[aria-pressed="true"] { background: var(--housing); color: var(--frost); box-shadow: inset 0 -2px 0 var(--light); }
+  .note { color: var(--etch); font-size: 13px; margin-top: 8px; max-width: 60ch; }
+
+  .row { display: flex; gap: 40px; }
+
+  /* lighting page */
+  .swatches { display: flex; gap: 10px; flex-wrap: wrap; }
+  .swatches button {
+    width: 46px; height: 46px; border: 0; background: var(--c); cursor: pointer; --cut: 9px; opacity: 0.85;
+  }
+  .swatches button[aria-pressed="true"] { opacity: 1; outline: 2px solid var(--frost); outline-offset: 3px; }
+  .effects { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; background: var(--groove); padding: 6px; --cut: 12px; max-width: 560px; }
+  .effects button { border: 0; background: transparent; padding: 12px; text-align: left; cursor: pointer; color: var(--etch); --cut: 8px; }
+  .effects button[aria-pressed="true"] { background: var(--housing); color: var(--frost); }
+  .slider { -webkit-appearance: none; appearance: none; width: 360px; height: 4px; background: var(--edge); outline: none; }
+  .slider::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; background: var(--light); transform: rotate(45deg); box-shadow: 0 0 10px var(--light); cursor: pointer; }
+
+  .placeholder { color: var(--etch); }
+
+  :focus-visible { outline: 2px solid var(--light); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { .breathe .spill { animation: none; } .stage, .model { transition: none; } }
+</style>
+</head>
+<body>
+<div class="window" id="win">
+  <header class="top">
+    <div class="wordmark"><i></i>Nightdeck</div>
+    <div class="pswitch">
+      <button class="pbtn chamfer" id="pbtn" aria-haspopup="true" aria-expanded="false"><span class="chip" id="pchip"></span><span id="pname">Everyday</span><span class="caret"></span></button>
+      <div class="pmenu chamfer" id="pmenu" hidden>
+        <input id="psearch" placeholder="Find a profile" aria-label="Find a profile">
+        <div class="list" id="plist"></div>
+        <div class="foot"><button>New profile</button><button>Duplicate</button><button>Rename</button></div>
+      </div>
+    </div>
+    <span class="link-note" id="pnote">Nightdeck switches profile by itself when a linked game runs</span>
+    <span class="conn"><b></b>Receiver connected</span>
+  </header>
+
+  <section class="stage" aria-label="Your mouse">
+    <div class="mouse-wrap">
+      <div class="tilt" id="tilt">
+        <div class="model breathe" id="model" role="img" aria-label="Nightsword v2"></div>
+      </div>
+    </div>
+
+    <div class="cluster chamfer" aria-label="Right now">
+      <div class="gauge dpi">
+        <span class="value" id="dpiVal">1600<small>dpi</small></span>
+        <span class="what">Stage <span id="stageNo">2</span> of 5</span>
+        <div class="pips" id="pips"></div>
+      </div>
+      <div class="gauge">
+        <span class="value" id="hzVal">8000<small>Hz</small></span>
+        <span class="what">Polling</span>
+      </div>
+      <div class="gauge">
+        <span class="value">84<small>%</small></span>
+        <span class="what">Battery</span>
+        <div class="cells"><span class="on"></span><span class="on"></span><span class="on"></span><span class="on"></span><span></span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="work">
+    <nav aria-label="Sections">
+      <button data-tab="performance" aria-current="page">Performance</button>
+      <button data-tab="lighting">Lighting</button>
+      <button data-tab="buttons">Buttons</button>
+      <button data-tab="deck">Deck</button>
+      <button data-tab="apps">Apps</button>
+      <button data-tab="settings">Settings</button>
+    </nav>
+
+    <div class="page" data-page="performance">
+      <h2>Performance</h2>
+      <p class="lede">The DPI button cycles through these stages. The light on the mouse shows which one you're on.</p>
+
+      <div class="block">
+        <h3>DPI stages</h3>
+        <div class="stages chamfer" id="stages"></div>
+        <div class="rail" id="rail"><div class="line"></div></div>
+      </div>
+
+      <div class="block">
+        <h3>Polling rate</h3>
+        <div class="detents chamfer" id="detents"></div>
+        <p class="note">League switches this to 1000 Hz while it runs. High rates cost battery: about 47 hours at 8000 Hz with lighting off.</p>
+      </div>
+
+      <div class="row">
+        <div class="block">
+          <h3>Lift-off distance</h3>
+          <div class="detents chamfer" style="grid-template-columns:repeat(3,110px)">
+            <button class="chamfer" aria-pressed="true">Low</button><button class="chamfer" aria-pressed="false">Medium</button><button class="chamfer" aria-pressed="false">High</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="page" data-page="lighting" hidden>
+      <h2>Lighting</h2>
+      <p class="lede">The whole app takes its light from this colour, the same way the mouse does.</p>
+      <div class="block">
+        <h3>Colour</h3>
+        <div class="swatches" id="swatches"></div>
+      </div>
+      <div class="block">
+        <h3>Effect</h3>
+        <div class="effects chamfer" id="effects">
+          <button class="chamfer" aria-pressed="false" data-fx="static">Steady</button>
+          <button class="chamfer" aria-pressed="true" data-fx="breathe">Breathing</button>
+          <button class="chamfer" aria-pressed="false" data-fx="off">Off</button>
+          <button class="chamfer" aria-pressed="false" data-fx="rainbow">Rainbow</button>
+        </div>
+      </div>
+      <div class="block">
+        <h3>Brightness</h3>
+        <input type="range" class="slider" id="bright" min="10" max="100" value="80" aria-label="Brightness">
+      </div>
+    </div>
+
+    <div class="page placeholder" data-page="other" hidden>
+      <h2>Not drawn yet</h2>
+      <p class="lede">This mockup only draws Performance and Lighting. The other pages would use the same parts.</p>
+    </div>
+  </section>
+</div>
+
+<script>
+  const root = document.documentElement;
+  const stages = [
+    { dpi: 800, c: "#ff5a4f" }, { dpi: 1600, c: "#ffffff" }, { dpi: 3200, c: "#4fd18b" },
+    { dpi: 6400, c: "#ffb340" }, { dpi: 12800, c: "#b67cff" },
+  ];
+  let active = 1;
+  const pos = d => Math.log(d / 100) / Math.log(33000 / 100) * 100;
+  const fmt = d => String(d);
+
+  function drawStages() {
+    const s = document.getElementById("stages"); s.innerHTML = "";
+    const rail = document.getElementById("rail"); rail.querySelectorAll(".m,.tick").forEach(e => e.remove());
+    stages.forEach((st, i) => {
+      const b = document.createElement("button");
+      b.className = "chamfer"; b.setAttribute("aria-pressed", i === active); b.style.setProperty("--c", st.c);
+      b.innerHTML = `<span class="n">${fmt(st.dpi)}</span><span class="led"></span><span class="k">Stage ${i + 1}</span>`;
+      b.onclick = () => { active = i; update(); };
+      s.append(b);
+      const m = document.createElement("span"); m.className = "m" + (i === active ? " on" : "");
+      m.style.left = pos(st.dpi) + "%"; m.style.setProperty("--c", st.c); rail.append(m);
+    });
+    [400, 800, 1600, 3200, 6400, 12800, 26000].forEach(t => {
+      const k = document.createElement("span"); k.className = "tick"; k.style.left = pos(t) + "%";
+      k.textContent = t >= 1000 ? t / 1000 + "k" : t; rail.append(k);
+    });
+    const pips = document.getElementById("pips"); pips.innerHTML = "";
+    stages.forEach((_, i) => { const p = document.createElement("span"); if (i === active) p.className = "on"; pips.append(p); });
+  }
+  function update() {
+    root.style.setProperty("--stage", stages[active].c);
+    document.getElementById("dpiVal").firstChild.nodeValue = fmt(stages[active].dpi);
+    document.getElementById("stageNo").textContent = active + 1;
+    drawStages();
+  }
+
+  const rates = [125, 250, 500, 1000, 2000, 4000, 8000];
+  let hz = 8000;
+  function drawRates() {
+    const d = document.getElementById("detents"); d.innerHTML = "";
+    rates.forEach(r => {
+      const b = document.createElement("button"); b.className = "chamfer";
+      b.setAttribute("aria-pressed", r === hz); b.textContent = r >= 1000 ? r / 1000 + "k" : r;
+      b.onclick = () => { hz = r; document.getElementById("hzVal").firstChild.nodeValue = r; drawRates(); };
+      d.append(b);
+    });
+  }
+
+  const colours = ["#4fa3ff", "#b67cff", "#ff4f7a", "#ff8a3d", "#f5d547", "#4fd18b", "#3fe0e0", "#e7eaee"];
+  let light = colours[0];
+  function drawSwatches() {
+    const s = document.getElementById("swatches"); s.innerHTML = "";
+    colours.forEach(c => {
+      const b = document.createElement("button"); b.className = "chamfer"; b.style.setProperty("--c", c);
+      b.setAttribute("aria-label", c); b.setAttribute("aria-pressed", c === light);
+      b.onclick = () => { light = c; root.style.setProperty("--light", c); drawSwatches(); };
+      s.append(b);
+    });
+  }
+
+  document.querySelectorAll("#effects button").forEach(b => b.onclick = () => {
+    document.querySelectorAll("#effects button").forEach(x => x.setAttribute("aria-pressed", x === b));
+    const m = document.getElementById("model");
+    m.classList.toggle("breathe", b.dataset.fx === "breathe");
+    m.classList.toggle("lights-off", b.dataset.fx === "off");
+    document.querySelector(".stage").style.background = b.dataset.fx === "off" ? "var(--obsidian)" : "";
+  });
+  document.getElementById("bright").oninput = e => {
+    document.querySelector(".spill").style.opacity = e.target.value / 100 * 0.7;
+  };
+
+  document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+    document.querySelectorAll("nav button").forEach(x => x.removeAttribute("aria-current"));
+    b.setAttribute("aria-current", "page");
+    const want = ["performance", "lighting"].includes(b.dataset.tab) ? b.dataset.tab : "other";
+    document.querySelectorAll(".page").forEach(p => p.hidden = p.dataset.page !== want);
+  });
+  const profiles = [
+    { name: "Everyday", c: "#4fa3ff" }, { name: "Work", c: "#e7eaee" }, { name: "Photo editing", c: "#3fe0e0" },
+    { name: "Streaming", c: "#ff4f7a" }, { name: "Low battery", c: "#4fd18b" },
+    { name: "League", c: "#f5d547", game: "League of Legends.exe" }, { name: "Warframe", c: "#b67cff", game: "Warframe.x64.exe" },
+    { name: "Valorant", c: "#ff4f7a", game: "VALORANT.exe" }, { name: "Elden Ring", c: "#ff8a3d", game: "eldenring.exe" },
+    { name: "Counter-Strike 2", c: "#ff8a3d", game: "cs2.exe" }, { name: "Minecraft", c: "#4fd18b", game: "javaw.exe" },
+  ];
+  let current = "Everyday";
+  const pbtn = document.getElementById("pbtn"), pmenu = document.getElementById("pmenu"), psearch = document.getElementById("psearch");
+  function drawProfiles() {
+    const q = psearch.value.trim().toLowerCase();
+    const list = document.getElementById("plist"); list.innerHTML = "";
+    const hit = p => !q || p.name.toLowerCase().includes(q) || (p.game || "").toLowerCase().includes(q);
+    const groups = [["Your profiles", profiles.filter(p => !p.game && hit(p))], ["Follow a game", profiles.filter(p => p.game && hit(p))]];
+    let any = false;
+    for (const [title, ps] of groups) {
+      if (!ps.length) continue; any = true;
+      const g = document.createElement("div"); g.className = "group"; g.textContent = title; list.append(g);
+      ps.forEach(p => {
+        const b = document.createElement("button"); b.className = "prow chamfer"; b.setAttribute("aria-current", p.name === current);
+        b.innerHTML = `<span class="chip" style="--c:${p.c}"></span><span>${p.name}${p.game ? `<small>When ${p.game} runs</small>` : ""}</span>`;
+        b.onclick = () => { current = p.name; closeMenu(); applyProfile(p); };
+        list.append(b);
+      });
+    }
+    if (!any) list.innerHTML = `<div class="empty">No profile called "${psearch.value}". Make one with New profile.</div>`;
+  }
+  function applyProfile(p) {
+    document.getElementById("pname").textContent = p.name;
+    document.getElementById("pchip").style.setProperty("--c", p.c);
+    light = p.c; root.style.setProperty("--light", p.c); drawSwatches();
+  }
+  function closeMenu() { pmenu.hidden = true; pbtn.setAttribute("aria-expanded", "false"); }
+  pbtn.onclick = e => {
+    e.stopPropagation();
+    if (!pmenu.hidden) return closeMenu();
+    pmenu.hidden = false; pbtn.setAttribute("aria-expanded", "true"); psearch.value = ""; drawProfiles(); psearch.focus();
+  };
+  psearch.oninput = drawProfiles;
+  pmenu.onclick = e => e.stopPropagation();
+  document.addEventListener("click", closeMenu);
+  document.addEventListener("keydown", e => e.key === "Escape" && closeMenu());
+  document.getElementById("pchip").style.setProperty("--c", "#4fa3ff");
+
+
+  // ---------- the mouse, as stacked slices seen at an angle ----------
+  const BODY = "M62 42 C63 31 71 27 84 27 C120 25 170 25 200 29 C214 31 219 42 220 58 C223 110 230 170 233 225 C236 275 230 310 214 334 C200 356 180 371 160 372 C135 373 100 362 68 340 C38 320 12 300 8 268 C7 230 12 190 24 162 C30 150 40 143 54 140 C60 138 62 132 62 122 C62 100 61 70 62 42 Z";
+  const SVGNS = 'xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 400"';
+  const HEIGHT = 40, SLICES = 40;
+  const taper = t => 1 - 0.05 * t * t;            // the shell curves in towards the top
+  function buildModel() {
+    const m = document.getElementById("model");
+    // const blur = (id, sd) => `<defs><filter id="${id}" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="${sd}"/></filter></defs>`;
+    let html = `<div class="spill"></div>`;
+    html += `<svg class="face" ${SVGNS}>
+      <defs>
+        <clipPath id="bodyclip"><path d="${BODY}"/></clipPath>
+        <filter id="lit" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+        <filter id="soft6" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter>
+        <linearGradient id="shellg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#2a303a"/><stop offset="0.55" stop-color="#272d36"/><stop offset="1" stop-color="#1f242b"/>
+        </linearGradient>
+        <radialGradient id="dome" cx="0.6" cy="0.62" r="0.5">
+          <stop offset="0" stop-color="#fff" stop-opacity="0.09"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="edge" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#000" stop-opacity="0.5"/><stop offset="0.22" stop-color="#000" stop-opacity="0"/>
+          <stop offset="0.8" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.55"/>
+        </linearGradient>
+        <pattern id="grip" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width="3.2" height="3.2" fill="#1b1f25"/><rect width="1.1" height="3.2" fill="#14171c"/>
+        </pattern>
+        <linearGradient id="wheelg" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#15181d"/><stop offset="0.5" stop-color="#4a525e"/><stop offset="1" stop-color="#15181d"/>
+        </linearGradient>
+        <linearGradient id="keyg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#3a414c"/><stop offset="1" stop-color="#22272e"/>
+        </linearGradient>
+        <linearGradient id="sidekeyg" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#1e2228"/><stop offset="1" stop-color="#3a414c"/>
+        </linearGradient>
+      </defs>
+
+      <path d="${BODY}" fill="#000" opacity="0.7" transform="translate(3 9)" filter="url(#soft6)"/>
+
+      <path d="${BODY}" fill="url(#shellg)"/>
+      <g clip-path="url(#bodyclip)">
+        <path d="M214 64 C219 120 225 180 227 230 C229 280 226 314 214 338 L240 380 L240 40 Z" fill="url(#grip)"/>
+        <path d="M0 0 L74 0 L74 30 C72 70 72 110 70 140 L0 140 Z" fill="#000" opacity="0.18"/>
+        <ellipse cx="150" cy="255" rx="46" ry="80" fill="#fff" opacity="0.05" filter="url(#soft6)"/>
+        <path d="M62 146 C110 140 180 140 230 149 L230 128 L62 128 Z" fill="#000" opacity="0.12"/>
+      </g>
+      <path d="${BODY}" fill="url(#dome)"/>
+      <path d="${BODY}" fill="url(#edge)"/>
+
+      <path d="M130 27 L146 27 L146 143 L130 143 Z" fill="#171a1f"/>
+      <line x1="129.5" y1="27" x2="129.5" y2="143" stroke="#0e1013" stroke-width="1.6"/>
+      <line x1="146.5" y1="27" x2="146.5" y2="143" stroke="#0e1013" stroke-width="1.6"/>
+      <line x1="128" y1="30" x2="128" y2="142" stroke="#fff" stroke-opacity="0.05"/>
+      <line x1="148" y1="30" x2="148" y2="142" stroke="#fff" stroke-opacity="0.05"/>
+
+      <path d="M66 142 C110 137 180 137 221 145" fill="none" stroke="#0e1013" stroke-width="2.2"/>
+      <path d="M66 144.5 C110 139.5 180 139.5 221 147.5" fill="none" stroke="#fff" stroke-opacity="0.07"/>
+      <path d="M74 30 C72 70 72 110 70 140" fill="none" stroke="#0e1013" stroke-width="1.6"/>
+      <path d="M75.5 32 C73.5 70 73.5 110 71.5 138" fill="none" stroke="#fff" stroke-opacity="0.06"/>
+      <path d="M66 146 C50 180 42 225 48 270 C52 300 66 326 90 344" fill="none" stroke="#0e1013" stroke-width="1.2" stroke-opacity="0.6"/>
+      <path d="M214 64 C219 120 225 180 227 230 C229 280 224 312 208 332" fill="none" stroke="#0e1013" stroke-width="1.6"/>
+      <path d="M212 66 C217 120 223 180 225 230 C227 280 222 311 206 330" fill="none" stroke="#fff" stroke-opacity="0.06"/>
+
+      <rect x="131.5" y="45" width="13" height="50" rx="6.5" class="wheel-light" filter="url(#lit)"/>
+      <rect x="132.5" y="46" width="11" height="48" rx="5.5" fill="url(#wheelg)"/>
+      ${[51, 56, 61, 66, 71, 76, 81, 86, 91].map(y => `<line x1="133.5" x2="142.5" y1="${y}" y2="${y}" stroke="#14171c" stroke-width="1.6" stroke-opacity="0.85"/>`).join("")}
+
+      <rect x="133" y="106" width="10" height="24" rx="3" class="dpi" filter="url(#lit)"/>
+
+      <rect x="110" y="52" width="11" height="22" rx="4" fill="url(#keyg)" stroke="#0e1013"/>
+      <rect x="110" y="78" width="11" height="22" rx="4" fill="url(#keyg)" stroke="#0e1013"/>
+      <line x1="112" x2="119" y1="53.5" y2="53.5" stroke="#fff" stroke-opacity="0.12"/>
+      <line x1="112" x2="119" y1="79.5" y2="79.5" stroke="#fff" stroke-opacity="0.12"/>
+
+      <rect x="63" y="44" width="8" height="36" rx="4" fill="url(#sidekeyg)" stroke="#0e1013"/>
+      <rect x="63" y="84" width="8" height="36" rx="4" fill="url(#sidekeyg)" stroke="#0e1013"/>
+
+      <circle cx="50" cy="152" r="6" fill="url(#keyg)" stroke="#0e1013"/>
+      <rect x="58" y="162" width="9" height="36" rx="4.5" fill="url(#sidekeyg)" stroke="#0e1013" transform="rotate(8 62 180)"/>
+
+      <path d="M140 292 l13 13 l-13 13 l-13 -13 Z" class="logo" filter="url(#lit)"/>
+      <path d="M140 299 l6 6 l-6 6 l-6 -6 Z" fill="#242a33"/>
+
+      <path d="${BODY}" class="rim"/>
+    </svg>`;
+    m.innerHTML = html;
+  }
+  buildModel();
+  update(); drawRates(); drawSwatches();
+</script>
+</body>
+</html>
