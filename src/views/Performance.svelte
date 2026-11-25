@@ -32,10 +32,10 @@
   }
 </script>
 
-<section>
+<section class="perf">
   <header class="head">
     <h2>Performance</h2>
-    <p class="muted">DPI stages are what the DPI button cycles through.</p>
+    <p class="muted">The DPI buttons cycle through these stages. The light on the mouse shows which one you're on.</p>
   </header>
 
   <div class="rail" aria-hidden="true">
@@ -51,7 +51,7 @@
 
   <ol class="stages">
     {#each perf.dpiStages as s, i (i)}
-      <li class:off={!s.enabled} class:active={i === perf.activeStage}>
+      <li class:off={!s.enabled} class:active={i === perf.activeStage} style:--c={s.color}>
         <input
           type="color"
           class="swatch"
@@ -71,11 +71,12 @@
           aria-label="Stage {i + 1} DPI"
           value={pos(s.dpi)}
           style:--fill="{pos(s.dpi)}%"
+          class="slide"
           oninput={(e) => setDpi(i, MIN * Math.pow(MAX / MIN, Number(e.currentTarget.value) / 100))}
         />
         <input
           type="number"
-          class="num"
+          class="num display"
           min={MIN}
           max={MAX}
           step="50"
@@ -187,22 +188,27 @@
   .head {
     display: grid;
     gap: 4px;
-    margin-bottom: 28px;
+    margin-bottom: 26px;
+  }
+
+  .head .muted {
+    max-width: 58ch;
   }
 
   .rail {
     position: relative;
-    height: 44px;
-    margin: 0 8px 18px;
-    border-bottom: 1px solid var(--seam);
+    height: 40px;
+    margin: 0 10px 18px;
+    border-bottom: 1px solid var(--edge);
   }
 
   .tick {
     position: absolute;
     bottom: -22px;
     transform: translateX(-50%);
-    font-size: var(--t-sm);
+    font-size: 12px;
     color: var(--dim);
+    font-family: var(--font-display);
   }
 
   .tick::before {
@@ -211,49 +217,52 @@
     left: 50%;
     top: -6px;
     height: 5px;
-    border-left: 1px solid var(--seam);
+    border-left: 1px solid #3a424e;
   }
 
+  /* Each stage is a diamond on a log scale, lit when it's the current one. */
   .marker {
     position: absolute;
-    bottom: 8px;
+    bottom: 9px;
     width: 12px;
     height: 12px;
-    border-radius: 50%;
-    background: var(--c);
-    transform: translateX(-50%);
-    box-shadow: 0 0 0 3px var(--basalt);
+    background: var(--groove);
+    border: 2px solid var(--c);
+    transform: translateX(-50%) rotate(45deg);
     transition: left 80ms;
   }
 
   .marker.active {
-    width: 20px;
-    height: 20px;
-    bottom: 4px;
-    box-shadow:
-      0 0 0 3px var(--basalt),
-      0 0 0 5px var(--accent);
+    background: var(--c);
+    box-shadow: 0 0 10px var(--c);
   }
 
   .stages {
+    --cut: 12px;
     list-style: none;
-    margin: 28px 0 14px;
-    padding: 0;
+    margin: 30px 0 14px;
+    padding: 6px;
     display: grid;
     gap: 4px;
+    background: var(--groove);
+    clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
   }
 
   .stages li {
+    --cut: 8px;
     display: grid;
-    grid-template-columns: 30px 70px 1fr 96px 120px 38px 80px;
+    grid-template-columns: 22px 64px minmax(0, 1fr) 104px 112px 38px 76px;
+    grid-template-areas: "sw n slide num cur on rm";
     align-items: center;
-    gap: 12px;
-    padding: 6px 8px;
-    border-radius: var(--r-control);
+    gap: 6px 12px;
+    padding: 8px 10px;
+    position: relative;
   }
 
   .stages li.active {
-    background: var(--slate);
+    background: var(--housing);
+    clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+    box-shadow: inset 2px 0 0 var(--c);
   }
 
   .stages li.off > :not(.switch):not(.btn) {
@@ -261,31 +270,69 @@
   }
 
   .stages .n {
-    color: var(--fog);
+    color: var(--etch);
+    font-size: var(--t-sm);
   }
 
   .stages li.active .n {
     color: var(--frost);
   }
 
-  .stages input[type="range"] {
+  .swatch {
+    grid-area: sw;
+  }
+
+  .stages .n {
+    grid-area: n;
+  }
+
+  .stages li > button:first-of-type {
+    grid-area: cur;
+  }
+
+  .stages li > .switch {
+    grid-area: on;
+  }
+
+  .stages li > button:last-of-type {
+    grid-area: rm;
+  }
+
+  .slide {
+    grid-area: slide;
     width: 100%;
   }
 
+  .stages .slide::-webkit-slider-runnable-track {
+    background: linear-gradient(to right, var(--c) var(--fill, 50%), var(--edge) var(--fill, 50%));
+  }
+
+  .stages .slide::-moz-range-progress {
+    background: var(--c);
+  }
+
   .num {
-    width: 96px;
+    grid-area: num;
+    width: 104px;
     text-align: right;
+    font-size: 20px;
+    font-weight: 500;
+    padding: 4px 10px;
+  }
+
+  .stages li.active .num {
+    text-shadow: 0 0 14px color-mix(in oklab, var(--c) 50%, transparent);
   }
 
   .swatch {
     appearance: none;
-    width: 26px;
-    height: 26px;
-    border: 2px solid var(--seam);
-    border-radius: 50%;
+    width: 18px;
+    height: 18px;
+    border: 0;
     padding: 0;
     background: none;
     cursor: pointer;
+    clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
   }
 
   .swatch::-webkit-color-swatch-wrapper {
@@ -294,15 +341,23 @@
 
   .swatch::-webkit-color-swatch {
     border: 0;
-    border-radius: 50%;
   }
 
   .swatch::-moz-color-swatch {
     border: 0;
-    border-radius: 50%;
   }
 
   .fields {
     margin-top: 36px;
+  }
+
+  /* Narrow windows: the slider gets its own line under the numbers. */
+  @container (max-width: 640px) {
+    .stages li {
+      grid-template-columns: 22px 64px 1fr 104px 112px 38px 76px;
+      grid-template-areas:
+        "sw n . num cur on rm"
+        "slide slide slide slide slide slide slide";
+    }
   }
 </style>

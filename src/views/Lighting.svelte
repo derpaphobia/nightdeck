@@ -26,7 +26,7 @@
 <section>
   <header class="head">
     <h2>Lighting</h2>
-    <p class="muted">The mouse on the left previews it, and the app picks up the colour too.</p>
+    <p class="muted">The mouse on the left shows it, and Nightdeck takes on the colour too.</p>
   </header>
 
   <div class="field">
@@ -139,22 +139,39 @@
   .head {
     display: grid;
     gap: 4px;
-    margin-bottom: 28px;
+    margin-bottom: 26px;
   }
 
   .chip {
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    border: 2px solid var(--basalt);
+    --cut: 9px;
+    width: 40px;
+    height: 40px;
+    border: 0;
     background: var(--c);
-    box-shadow: 0 0 0 1px var(--seam);
     cursor: pointer;
     padding: 0;
+    opacity: 0.85;
+    clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+    transition: opacity 120ms;
   }
 
+  .chip:hover {
+    opacity: 1;
+  }
+
+  /* The picked colour gets a dark inner ring, since the chamfer clips anything drawn outside. */
   .chip[aria-pressed="true"] {
-    box-shadow: 0 0 0 2px var(--frost);
+    opacity: 1;
+    box-shadow:
+      inset 0 0 0 3px var(--obsidian),
+      inset 0 0 0 5px color-mix(in oklab, var(--c) 60%, white);
+  }
+
+  .chip:focus-visible {
+    outline: none;
+    box-shadow:
+      inset 0 0 0 3px var(--obsidian),
+      inset 0 0 0 5px var(--frost);
   }
 
   .custom {
@@ -162,22 +179,24 @@
     align-items: center;
     gap: 8px;
     margin-left: 8px;
-    color: var(--fog);
+    color: var(--etch);
     cursor: pointer;
+    font-family: var(--font-display);
   }
 
   .custom input {
-    width: 34px;
-    height: 28px;
-    border: 1px solid var(--seam);
-    border-radius: 6px;
-    background: var(--basalt);
-    padding: 2px;
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--edge);
+    border-radius: 0;
+    background: var(--groove);
+    padding: 3px;
     cursor: pointer;
   }
 
   .val {
-    color: var(--fog);
+    color: var(--etch);
     min-width: 60px;
+    font-family: var(--font-display);
   }
 </style>

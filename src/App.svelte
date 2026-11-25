@@ -311,6 +311,7 @@
 
   .view {
     overflow: auto;
+    container-type: inline-size;
     padding: 26px 34px 40px;
   }
 
