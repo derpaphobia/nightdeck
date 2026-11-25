@@ -11,6 +11,7 @@ npm run dev                            # UI only in a browser, with a simulated 
 npx svelte-check --tsconfig ./tsconfig.json  # npx/.cmd shims are blocked on the owner's PC: use node node_modules/svelte-check/bin/svelte-check
 cd src-tauri && cargo test             # protocol tests against real captured bytes
 npm run tauri build                    # installers in src-tauri/target/release/bundle/
+node node_modules/vitest/vitest.mjs run  # UI logic tests (npm test where shims aren't blocked)
 ```
 
 GitHub Actions (`.github/workflows/build.yml`) builds Windows + Linux installers into a draft release when run by hand or on a `v*` tag.
@@ -47,14 +48,14 @@ GitHub Actions (`.github/workflows/build.yml`) builds Windows + Linux installers
 
 1. **On-device check:** which DPI action value is "up" (`04 00` `02` vs `01`, docs/PROTOCOL.md). Everything else from the mouse-basics checklist, including the button ids, is confirmed.
 2. **Two key combinations in one profile:** capture 17 (two buttons on Ctrl+ combinations, then restore) to see how `6eee` lists more than one. Until then Nightdeck sends one combination per profile and says so.
-3. **Visual redesign** (its own project, through brainstorming first).
+3. ~~Visual redesign~~ done in 0.2.0 ("lit hardware", see docs/superpowers/specs/2026-11-25-lit-hardware-design.md). Next: the deck overlay in the same style.
 4. Effect speed/direction, wired mode (USB-C), Medium lift-off (assumed 3).
 5. Later: RawAccel integration (owner's idea), the extra Web Hub settings (motion sync, ripple control, motion-sense power saving).
 
 ## Conventions
 
 - UI copy: plain, sentence case, says what happens. No ALL-CAPS labels.
-- Visual design: basalt greys with one accent that follows the mouse's lighting colour; don't add new accent colours.
+- Visual design ("lit hardware"): obsidian/housing/groove greys, chamfered corners, Chakra Petch for headings and readouts, Familjen Grotesk for UI text. One accent that follows the mouse's lighting colour; don't add new accent colours. Tokens are in `src/styles.css`.
 
 ## Agent skills
 
