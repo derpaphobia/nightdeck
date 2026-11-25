@@ -55,7 +55,13 @@
       profile.name = nameDraft.trim();
       app.touch();
     }
+    endRename();
+  }
+
+  /** Back to the search box, once it's on the page again, so the menu's keys keep working. */
+  async function endRename() {
     renaming = false;
+    await tick();
     search?.focus();
   }
 
@@ -79,7 +85,7 @@
   function onMenuKey(e: KeyboardEvent) {
     if (e.key === "Escape") {
       e.preventDefault();
-      if (renaming) renaming = false;
+      if (renaming) endRename();
       else close();
       return;
     }
@@ -164,7 +170,7 @@
         <div class="foot">
           {#if renaming}
             <button type="button" onclick={commitRename}>Save name</button>
-            <button type="button" onclick={() => (renaming = false)}>Cancel</button>
+            <button type="button" onclick={endRename}>Cancel</button>
           {:else}
             <button type="button" onclick={newProfile}>New profile</button>
             <button type="button" onclick={duplicate}>Duplicate</button>

@@ -228,6 +228,10 @@
     cursor: pointer;
   }
 
+  .chip:focus-visible {
+    outline-offset: -3px;
+  }
+
   .chip:hover:not(:disabled) {
     border-color: var(--accent);
   }

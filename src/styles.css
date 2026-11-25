@@ -158,6 +158,11 @@ p {
   white-space: nowrap;
 }
 
+/* The chamfer clips anything drawn outside the box, so focus rings go inside. */
+.btn:focus-visible {
+  outline-offset: -3px;
+}
+
 .btn:hover {
   border-color: var(--etch);
   background: var(--slate-hi);

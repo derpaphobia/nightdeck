@@ -70,7 +70,7 @@
   }
 
   .value {
-    font-size: clamp(26px, 2.9vw, 38px);
+    font-size: clamp(22px, 2.4vw, 38px);
     font-weight: 500;
     line-height: 1;
     letter-spacing: -0.01em;

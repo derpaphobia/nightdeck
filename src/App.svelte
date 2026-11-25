@@ -66,7 +66,7 @@
         {:else if app.save.kind === "saved"}
           {app.save.pending ? "Saved in Nightdeck" : device?.connection === "simulated" ? "Saved" : "Saved to the mouse"}
         {:else if app.save.kind === "error"}
-          <span class="err">{app.save.message}</span>
+          <span class="err" title={app.save.message}>{app.save.message}</span>
         {/if}
       </p>
       <p class="conn" class:off={!device || app.reconnecting}>
@@ -209,6 +209,17 @@
 
   .err {
     color: var(--danger);
+  }
+
+  /* An error gets two lines instead of being cut to one, and the full text on hover. */
+  .status:has(.err) {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    font-size: 12px;
+    line-height: 1.25;
   }
 
   .conn {

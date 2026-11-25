@@ -335,6 +335,12 @@
     clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
   }
 
+  .swatch:focus-visible {
+    box-shadow: none;
+    outline: 2px solid var(--frost);
+    outline-offset: -2px;
+  }
+
   .swatch::-webkit-color-swatch-wrapper {
     padding: 0;
   }
