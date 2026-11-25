@@ -221,7 +221,8 @@
     gap: 8px;
     align-items: baseline;
     padding: 6px 12px;
-    border-radius: 999px;
+    --cut: 6px;
+    clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
     border: 1px solid var(--seam);
     background: var(--slate-hi);
     cursor: pointer;

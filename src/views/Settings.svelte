@@ -26,6 +26,7 @@
 <section>
   <header class="head">
     <h2>Settings</h2>
+    <p class="muted">How Nightdeck runs on this PC. These apply to every profile.</p>
   </header>
 
   <div class="field">
@@ -73,7 +74,9 @@
 
 <style>
   .head {
-    margin-bottom: 20px;
+    display: grid;
+    gap: 4px;
+    margin-bottom: 26px;
   }
 
   .path {

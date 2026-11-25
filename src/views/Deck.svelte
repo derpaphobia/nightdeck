@@ -254,8 +254,9 @@
     gap: 10px;
     max-width: calc(var(--cols) * 112px);
     padding: 14px;
-    background: var(--slate);
-    border-radius: 20px;
+    background: var(--groove);
+    --cut: 14px;
+    clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
   }
 
   .key {

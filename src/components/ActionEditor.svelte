@@ -162,7 +162,8 @@
 
   .editor > select {
     justify-self: start;
-    min-width: 220px;
+    min-width: min(220px, 100%);
+    max-width: 100%;
   }
 
   .steps {

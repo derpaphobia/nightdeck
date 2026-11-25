@@ -33,7 +33,7 @@
   --t-xl: 1.5rem;
   --t-xxl: 2.5rem;
 
-  --r-control: 8px;
+  --r-control: 3px;
   --r-key: 14px;
 
   color-scheme: dark;
@@ -345,7 +345,7 @@ kbd {
   background: var(--slate-hi);
   border: 1px solid var(--seam);
   border-bottom-width: 2px;
-  border-radius: 5px;
+  border-radius: 2px;
   padding: 1px 7px;
 }
 

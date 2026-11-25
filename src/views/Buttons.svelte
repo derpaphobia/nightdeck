@@ -144,8 +144,8 @@
 <style>
   .wrap {
     display: grid;
-    grid-template-columns: minmax(280px, 340px) 1fr;
-    gap: 40px;
+    grid-template-columns: minmax(240px, 340px) minmax(0, 1fr);
+    gap: clamp(24px, 4cqi, 40px);
     align-items: start;
   }
 
@@ -207,7 +207,8 @@
 
   .stack > select {
     justify-self: start;
-    min-width: 260px;
+    min-width: min(260px, 100%);
+    max-width: 100%;
   }
 
   .note {

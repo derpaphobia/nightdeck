@@ -278,8 +278,9 @@
     margin-top: 10px;
     height: 220px;
     overflow: auto;
-    background: var(--slate);
-    border-radius: 12px;
+    background: var(--groove);
+    --cut: 12px;
+    clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
     padding: 10px 14px;
     user-select: text;
   }
