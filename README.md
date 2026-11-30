@@ -1,93 +1,100 @@
 # Nightdeck
 
-Settings and a Stream Deck-style overlay for the Corsair Nightsword v2 Wireless SD, without Corsair Web Hub. Runs on Windows and Linux.
+Settings and a Stream Deck-style overlay for the **Corsair Nightsword v2 Wireless SD**, without Corsair Web Hub or iCUE. Windows; Linux is in beta.
 
-## What works now
+## Installing
 
-- **Profiles:** create, rename, copy, delete and switch. Everything is saved to one JSON file.
+Download `Nightdeck_<version>_x64-setup.exe` from the [latest release](https://github.com/derpaphobia/nightdeck/releases/latest) and run it.
+
+- **"Windows protected your PC":** the installer isn't code-signed, so SmartScreen warns the first time. Click **More info → Run anyway**. Nightdeck's updates are signed, and the app only installs updates signed with the project's key.
+- **Updates:** Nightdeck checks for a new version when it starts and offers to install it. Settings → Version can check by hand.
+- **Close Corsair Web Hub and iCUE** while Nightdeck runs. Both would write to the mouse too and overwrite each other's settings.
+
+The first time Nightdeck connects to your mouse, it copies the settings already on it (from Web Hub or the factory) into the active profile, and saves a backup of everything stored on the mouse before changing anything. Settings → Mouse backup can put the mouse back the way it was.
+
+## What it does
+
+- **Profiles:** create, rename, copy, delete and switch. Everything is saved in one file, `nightdeck.json`.
 - **Performance:** up to 5 DPI stages with indicator colours, sniper DPI, polling rate (125 Hz–8 kHz), lift-off distance and angle snapping.
-- **Lighting:** solid, breathing, colour shift and rainbow effects, with brightness, speed and an option to turn lighting off on battery. The mouse picture previews the effect, and the app's accent colour follows it.
-- **Buttons:** reassign every button except left click to a mouse button, a keyboard shortcut, DPI cycle, sniper, the deck, or any action.
-- **Deck:** your own Stream Deck. A grid of up to 8×4 keys with multiple pages, drag to rearrange, and a test button for each key. It opens as an overlay on whichever monitor your cursor is on. Close it with Esc, arrow keys move around, Enter or 1–9 press a key.
-- **Per-app profiles:** link games and programs to a profile in the Apps tab, and Nightdeck switches while one is running (alt-tabbing out keeps it). 20 seconds after the game closes it goes back to the profile you pick as "everything else". Choosing a profile by hand sticks until a linked program starts or closes. If two linked games run, the one started last wins. Linux games running through Wine or Proton are recognised by their `.exe` name.
-- **Stream Deck button per profile:** the button follows the current profile, so it can open the deck in one game and run a shortcut or action in another.
-- **Actions** (deck keys and buttons): keyboard shortcuts, media keys, open apps or websites, type text, run commands, OBS (scenes, recording, streaming, mute), switch profile, or several actions in a row.
-- **Lab:** lists Corsair HID interfaces, shows raw reports live, can send reports for testing, and lets you pick a report as the deck trigger.
+- **Lighting:** static, rainbow, colour shift, colour pulse, watercolour and horizon effects, or off, with brightness. The mouse picture previews the effect, and the app's accent colour follows it.
+- **Buttons:** every button except left click can be a mouse button, a key or key combination, DPI up/down/cycle, sniper, off, the deck, the next profile, or any action. Bindings are stored on the mouse, so they work without Nightdeck running (Nightdeck's own actions need it running).
+- **Stream Deck button:** has the same choices as the other buttons, per profile, so it can open the deck in one game and be a held key in another.
+- **Deck:** your own Stream Deck. A grid of up to 8×4 keys on several pages, drag to rearrange, a test button for each key. It opens as an overlay on whichever monitor the cursor is on, without taking focus from the game. Esc closes it, arrow keys move, Enter or 1–9 press a key.
+- **Per-app profiles:** link games and programs to a profile in the Apps tab. Nightdeck switches while one runs (alt-tabbing out keeps it) and goes back 20 seconds after it closes. A profile can also have its own polling rate while its game runs.
+- **Actions** (deck keys and buttons): keyboard shortcuts, media keys, open apps or websites, type text, run commands, OBS (scenes, recording, streaming, mute), switch profile, or several in a row.
+- **Wireless or cable:** works through the receiver and over the USB-C cable, and follows you when you plug the cable in or out.
 - **Tray:** closing the window keeps Nightdeck running in the tray.
 
-## Talking to the mouse
+## Good to know
 
-The protocol was decoded from Corsair Web Hub captures. See [docs/PROTOCOL.md](docs/PROTOCOL.md) for the details.
+- **Saving makes the lights flash white** for about a second. The mouse does that whenever its settings are written; Web Hub does the same.
+- **Polling rate changes pause the mouse:** about 5 seconds on the receiver (it restarts), a moment on the cable. Per-game rates therefore change when the game starts and closes, never while you play.
+- **One Ctrl/Shift/Alt key combination per profile** can be stored on the mouse for now. Single keys work on every button.
+- **Nightdeck's own actions** on mouse buttons (open the deck, next profile, deck actions) are triggered by keys the mouse types (F13–F24). Some games with kernel anti-cheat, such as League of Legends, keep those keys from reaching Nightdeck while they're in front. Wirelessly, the Stream Deck button doesn't depend on that.
+- **Firmware:** tested with mouse firmware 8.1.33 and 8.4.46 (shown in Settings). On other versions Nightdeck shows a notice.
+- **Something wrong?** `nightdeck.log` next to `nightdeck.json` (Settings shows where) records polling changes, reconnects and saves. Attach it to an [issue](https://github.com/derpaphobia/nightdeck/issues).
 
-**Sent to the mouse:** DPI stages (values, colours, on/off), sniper DPI, current stage, lift-off distance, angle snapping, lighting effect and colour, brightness. The battery level is read from the mouse.
+## How it talks to the mouse
 
-**Read from the mouse:** the first time Nightdeck sees the mouse, it copies the mouse's current settings into the active profile, so nothing you set in Web Hub is overwritten.
+The protocol was decoded from USB captures of Corsair Web Hub; [docs/PROTOCOL.md](docs/PROTOCOL.md) has everything known so far, and [docs/CAPTURE_GUIDE.md](docs/CAPTURE_GUIDE.md) how the captures were made. Settings are files on the mouse: Nightdeck reads them, changes only what it needs to, and only writes what changed.
 
-**Stream Deck button:** works out of the box. Nightdeck listens for the button's own signal from the receiver, and the button then does whatever the current profile says.
+**Not yet:** lighting effect speed and direction (the mouse uses Web Hub's default speed), turning the lighting off on battery, more than one key combination per profile, and Bluetooth.
 
-**Not yet:**
-- **Polling rate.** The set command wasn't in the capture. One more capture of 06 without an endpoint filter will fix it.
-- **Onboard button remaps.** Partly decoded, but there's a checksum step that has to be understood first. Until then, remaps that run actions work in software while Nightdeck is running.
-- **Effect speed** and **wired mode.**
+## Linux (beta)
 
-## Running it
+Nightdeck builds and runs on Linux, but hasn't been tested with the mouse there yet. Reports are welcome.
+
+- **USB access:** the `.deb` and `.rpm` install a udev rule so Nightdeck can reach the mouse without root. For the AppImage, install it by hand:
+  ```bash
+  sudo cp packaging/70-nightdeck.rules /etc/udev/rules.d/
+  sudo udevadm control --reload-rules && sudo udevadm trigger
+  ```
+- **Recently in front** (the Apps tab's list to link from) works on X11, KDE and Hyprland. Other Wayland desktops (such as GNOME) don't say which window is in front; add programs by name there. Games through Wine or Proton are recognised by their `.exe` name.
+- **Wayland** limits global shortcuts and simulated keystrokes by design. Everything works on X11; on Wayland the deck opens from the tray, but keyboard-shortcut actions may need an X11 session.
+- The overlay needs a compositor for transparency. Without one, the corners are square.
+
+## Building it yourself
 
 You need [Node 22+](https://nodejs.org) and [Rust](https://rustup.rs).
 
-**Windows:** install the "Desktop development with C++" workload from the Visual Studio Build Tools. WebView2 is already part of Windows 10/11.
-
-**Linux (Debian/Ubuntu):**
-
-```bash
-sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libudev-dev libxdo-dev build-essential
-```
+- **Windows:** the "Desktop development with C++" workload from the Visual Studio Build Tools. WebView2 is part of Windows 10/11.
+- **Linux (Debian/Ubuntu):**
+  ```bash
+  sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libudev-dev libxdo-dev build-essential
+  ```
 
 Then:
 
 ```bash
 npm install
-npm run tauri dev       # run with hot reload
-npm run tauri build     # installers in src-tauri/target/release/bundle/
+npm run tauri dev          # run with hot reload
+cd src-tauri && cargo test # protocol tests against bytes from real captures
 ```
 
-To work on the UI without Rust, use `npm run dev` and open http://localhost:1420. A simulated backend answers in the browser.
+To work on the UI without Rust, run `npm run dev` and open http://localhost:1420; a simulated mouse answers in the browser.
 
-**Prefer not to install Rust?** Push the project to a GitHub repo and run the **Build** workflow from the Actions tab. It produces the Windows `.msi`/`.exe` and Linux `.deb`/`.rpm`/`.AppImage` installers.
-
-### Linux notes
-
-- **USB access:** the `.deb` and `.rpm` install a udev rule so Nightdeck can reach the mouse without root. For the AppImage or `tauri dev`, install it by hand:
-  ```bash
-  sudo cp packaging/70-nightdeck.rules /etc/udev/rules.d/
-  sudo udevadm control --reload-rules && sudo udevadm trigger
-  ```
-- **Recently in front** (the Apps tab's list to link from) works on X11, KDE and Hyprland. Other Wayland desktops (such as GNOME) don't say which window is in front; add programs by name there.
-- **Wayland:** global shortcuts and simulated keystrokes are limited on Wayland by design. Everything works on X11. On Wayland the deck opens fine from the tray and from the Lab trigger, but keyboard-shortcut actions may need an X11 session.
-- The overlay needs a compositor for transparency. Without one, the corners are square.
+Release installers are built by GitHub Actions (`.github/workflows/build.yml`) when a `v*` tag is pushed, and signed there for the updater. A local `npm run tauri build` needs the updater signing key (`TAURI_SIGNING_PRIVATE_KEY`) set; without it, build on GitHub.
 
 ## Layout
 
 ```
-src/                      Svelte UI
-  App.svelte              sidebar + tabs
-  views/                  Performance, Lighting, Buttons, Deck, Apps, Lab, Settings
-  deck/DeckOverlay.svelte the overlay window
-  lib/api.ts              calls into Rust, plus the in-browser stand-in
+src/                         Svelte UI
+  App.svelte                 top bar, mouse picture, tabs
+  views/                     Performance, Lighting, Buttons, Deck, Apps, Settings, Lab
+  deck/DeckOverlay.svelte    the overlay window
+  lib/api.ts                 calls into Rust, plus the in-browser stand-in
 src-tauri/src/
-  lib.rs                  commands, tray, overlay window, shortcut
-  profiles.rs             data model and settings file
-  actions.rs              what keys and buttons can do
-  device/corsair.rs       the real mouse (protocol goes here)
-  device/mock.rs          simulated mouse
-  device/lab.rs           raw HID tools and the deck trigger
-  foreground.rs           which program is in front (recent apps to link)
-  game_profile.rs         per-app profiles follow running programs
-docs/CAPTURE_GUIDE.md     how to record the protocol
+  lib.rs                     commands, tray, overlay window, shortcuts, device watcher
+  profiles.rs                data model and settings file
+  actions.rs                 what keys and buttons can do
+  polling.rs                 polling rate per running game
+  backup.rs                  backups of the mouse's files
+  log.rs                     nightdeck.log
+  device/corsair/            the mouse protocol (transport, files, codec, buttons, a fake mouse for tests)
+  device/mock.rs             simulated mouse
+  device/lab.rs              raw HID tools and the Stream Deck button's event
+docs/                        protocol notes and the capture guide
 ```
-
-## Before you use it every day
-
-Close Corsair Web Hub while Nightdeck is in charge of the mouse. Otherwise the two may overwrite each other's onboard settings. The Elgato Stream Deck app can stay installed, but it won't react to the Stream Deck button: Nightdeck makes the button type F24 instead of Ctrl+Alt+F12, which toggled things in games.
 
 ## Licence
 

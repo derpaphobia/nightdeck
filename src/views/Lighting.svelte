@@ -21,6 +21,8 @@
   const needsColor = $derived(light.effect === "static" || light.effect === "watercolor");
   // Speed isn't decoded yet; the mouse uses Web Hub's default speed for now.
   const needsSpeed = false;
+  // "Off on battery" isn't sent to the mouse yet (#19).
+  const batterySetting = false;
 </script>
 
 <section>
@@ -120,6 +122,7 @@
     </div>
   {/if}
 
+  {#if batterySetting}
   <div class="field">
     <label for="batt">Off on battery<span class="sub">Lighting roughly halves battery life</span></label>
     <input
@@ -133,6 +136,7 @@
       }}
     />
   </div>
+  {/if}
 </section>
 
 <style>
