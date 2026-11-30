@@ -42,6 +42,16 @@ jobs:
 
       - run: npm ci
 
+      # The version's section of CHANGELOG.md ("## 0.2.6") becomes the release text.
+      - name: Release notes
+        id: notes
+        shell: bash
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          awk -v v="$v" 'index($0, "## " v) == 1 && (length($0) == length(v) + 3 || substr($0, length(v) + 4, 1) == " ") {f=1; next} /^## /{f=0} f' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "See CHANGELOG.md." > notes.md
+          { echo "body<<NOTES_END"; cat notes.md; echo "NOTES_END"; } >> "$GITHUB_OUTPUT"
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -52,3 +62,4 @@ jobs:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'nightly' }}
           releaseName: Nightdeck ${{ github.ref_type == 'tag' && github.ref_name || 'nightly' }}
           releaseDraft: true
+          releaseBody: ${{ steps.notes.outputs.body }}

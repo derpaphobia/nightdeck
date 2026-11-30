@@ -1,0 +1,45 @@
+# Changelog
+
+What changed in each version of Nightdeck, newest first. Each version's section becomes the text of its GitHub release.
+
+## 0.2.6
+
+- **Firmware:** Settings shows the mouse's firmware version. If it's a version Nightdeck hasn't been tested with, a notice says so, and Nightdeck backs up the mouse's settings again when the firmware changes.
+- **Fixed:** buttons bound to DPI up and DPI down did the opposite. They're corrected the next time Nightdeck sends the profile to the mouse.
+- When the update check can't reach GitHub, the message says so plainly.
+
+## 0.2.5
+
+- **Mouse backup:** the first time Nightdeck connects to a mouse, before it changes anything, it saves a copy of all the settings stored on the mouse. Settings → Mouse backup can make another copy or put the mouse back the way a copy has it; a restore backs up the current state first, so it can be undone.
+- **Auto-update:** Nightdeck checks for a new version when it starts and offers to install it. Settings → Version can check by hand.
+- **Licence:** Nightdeck is free software under the GPL-3.0 (or later).
+- The log records how long each save keeps the mouse busy.
+
+## 0.2.4
+
+- **Shorter white flash when saving:** the mouse's lights turn white while settings are written. Nightdeck now remembers what it read from the mouse and only sends what changed, so the mouse is busy for about 0.2 s instead of a second or more. The lights still stay white for about a second afterwards wirelessly; Corsair Web Hub does the same, so that part is the mouse.
+- **Å, Ä and Ö** can be bound to mouse buttons (at their places on a Nordic keyboard), and are held for as long as the button is.
+
+## 0.2.3
+
+- **Wired mode:** with the USB-C cable plugged in, settings and the polling rate go to the mouse over the cable. The cable keeps its own polling rate, and changing it only pauses the mouse for a moment.
+- **Fixed:** in 0.2.1 and 0.2.2, settings sent over the cable were cut off partway (the cable uses bigger reports than the receiver). Repair a mouse affected by this with a backup, or by saving the settings again over the receiver.
+
+## 0.2.2
+
+- Switching between the cable and the receiver is picked up within a second, also while Nightdeck is in the tray.
+- The Stream Deck button works on the cable too (in most games; not while League of Legends is in front).
+- Nightdeck stopped sending settings over the cable until that was fixed in 0.2.3.
+
+## 0.2.1
+
+- **Fixed:** the mouse could stop working in the middle of a game that has its own polling rate, until Nightdeck was closed ([#1](https://github.com/derpaphobia/nightdeck/issues/1)). A failed check no longer resets the receiver, a failed change is retried after 30 seconds, 2 and 10 minutes and then left alone, and there's never more than one reset per 30 seconds.
+- Nightdeck shows a notification when it changes the polling rate by itself, and keeps a log, `nightdeck.log` next to `nightdeck.json`.
+- **Stream Deck button:** it can now have the same bindings as the other buttons, including sniper and DPI, and a single key is held for as long as you hold the button.
+- First support for the USB-C cable: Nightdeck finds the mouse on it.
+
+## 0.2.0
+
+- **New look:** a darker design around a drawing of the real mouse, with a readout of DPI, polling rate and battery, and a profile switcher with search and groups.
+- **Per-app profiles** follow the games that are running instead of the window in front, so alt-tabbing out keeps the game's profile.
+- Keyboard focus is visible everywhere, and errors are easier to read.

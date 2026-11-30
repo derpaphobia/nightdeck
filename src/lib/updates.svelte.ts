@@ -40,9 +40,17 @@ export async function checkForUpdates(quiet = false) {
       updates.message = "Nightdeck is up to date.";
     }
   } catch (e) {
-    if (!quiet) updates.message = `Couldn't check for updates: ${String(e).replace(/^Error: /, "")}`;
+    if (!quiet) updates.message = checkError(String(e));
   }
   updates.checking = false;
+}
+
+/** What a failed check means for the user. The updater's own messages are technical. */
+export function checkError(e: string): string {
+  const unreachable = /release JSON|error sending request|dns|timed out|connect/i.test(e);
+  return unreachable
+    ? "Couldn't reach the update server. Check the internet connection, or try again later."
+    : `Couldn't check for updates: ${e.replace(/^Error: /, "")}`;
 }
 
 /** Downloads the update, installs it and starts the new version. */
