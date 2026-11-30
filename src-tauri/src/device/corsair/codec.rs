@@ -141,8 +141,8 @@ fn speed_value(speed: u8) -> u8 {
     }
 }
 
-/// Up 02, right 04 (Web Hub's default), left 05 (capture 21). Down is 03 by
-/// elimination: the capture ended before that click.
+/// Up 02, right 04 (Web Hub's default), left 05 (capture 21). Down 03 wasn't
+/// in the capture, but was checked on the mouse.
 fn direction_value(d: Direction) -> u8 {
     match d {
         Direction::Up => 0x02,

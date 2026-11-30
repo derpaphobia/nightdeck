@@ -130,7 +130,7 @@ Profile `6d60` uses `6d61`/`6d62`/`6d63`/`6d64` and actions `6d65`–`6d68`; pro
 
 - **Colour mode:** `02` = Random, `01` = Alternating (the colours follow), `01` with one colour for Static. Watercolor uses `03` with its overlay colour; its Random/Alternating wasn't recorded.
 - **Speed:** `03` slow, `04` medium, `05` fast.
-- **Direction** (Horizon): `02` up, `04` right (Web Hub's default), `05` left (capture 21; Web Hub showed Right when Horizon was chosen, then left, right, up). Down wasn't recorded (the capture ended): `03` by elimination, **unverified**.
+- **Direction** (Horizon): `02` up, `04` right (Web Hub's default), `05` left (capture 21; Web Hub showed Right when Horizon was chosen, then left, right, up). Down wasn't recorded (the capture ended): `03`, confirmed on the mouse with Nightdeck on 2026-12-01.
 - **Colours:** Web Hub's colour 2 comes first, colour 1 second (capture 22: colour 1 set to red changed the second entry).
 
 Example, Color pulse, Alternating, fast: `4f ad 01 05 00 00 02 ff ff 4b 3c ff 00 26 ff 03 00 01 02`.
