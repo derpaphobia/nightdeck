@@ -47,6 +47,14 @@
     "linux": {
       "deb": { "files": { "/usr/lib/udev/rules.d/70-nightdeck.rules": "../packaging/70-nightdeck.rules" } },
       "rpm": { "files": { "/usr/lib/udev/rules.d/70-nightdeck.rules": "../packaging/70-nightdeck.rules" } }
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IENFRjdEN0Q3QjYxODIzMjIKUldRaUl4aTIxOWYzemg3cEFKaDl0dUswQXlLUHljdEtPU0VSbnUxQm1tQ0JzK0ZYc2U4MFpBUFYK",
+      "endpoints": ["https://github.com/derpaphobia/nightdeck/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
     }
   }
 }
