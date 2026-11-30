@@ -15,11 +15,11 @@ The first time Nightdeck connects to your mouse, it copies the settings already 
 ## What it does
 
 - **Profiles:** create, rename, copy, delete and switch. Everything is saved in one file, `nightdeck.json`.
-- **Performance:** up to 5 DPI stages with indicator colours, sniper DPI, polling rate (125 Hz–8 kHz), lift-off distance and angle snapping.
-- **Lighting:** static, rainbow, colour shift, colour pulse, watercolour and horizon effects, or off, with brightness. The mouse picture previews the effect, and the app's accent colour follows it.
+- **Performance:** up to 5 DPI stages with indicator colours, sniper DPI, polling rate (125 Hz–8 kHz), lift-off distance, angle snapping, and when the mouse goes to sleep.
+- **Lighting:** static, rainbow, colour shift, colour pulse, watercolour and horizon effects, or off, with brightness, speed, random or two alternating colours, and Horizon's direction. Power saving (lights off, and the mouse sleeps sooner) and lights off while moving. The mouse picture previews the effect, and the app's accent colour follows it.
 - **Buttons:** every button except left click can be a mouse button, a key or key combination, DPI up/down/cycle, sniper, off, the deck, the next profile, or any action. Bindings are stored on the mouse, so they work without Nightdeck running (Nightdeck's own actions need it running).
 - **Stream Deck button:** has the same choices as the other buttons, per profile, so it can open the deck in one game and be a held key in another.
-- **Deck:** your own Stream Deck. A grid of up to 8×4 keys on several pages, drag to rearrange, a test button for each key. It opens as an overlay on whichever monitor the cursor is on, without taking focus from the game. Esc closes it, arrow keys move, Enter or 1–9 press a key.
+- **Deck:** your own Stream Deck. A grid of up to 8×4 keys on several pages, drag to rearrange, a test button for each key. It opens as an overlay on whichever monitor the cursor is on, without taking focus from the game. While it's open, 1–9 or the arrow keys and Enter press a key, Tab changes the page, and Esc closes it; those keys go back to the game as soon as it closes.
 - **Per-app profiles:** link games and programs to a profile in the Apps tab. Nightdeck switches while one runs (alt-tabbing out keeps it) and goes back 20 seconds after it closes. A profile can also have its own polling rate while its game runs.
 - **Actions** (deck keys and buttons): keyboard shortcuts, media keys, open apps or websites, type text, run commands, OBS (scenes, recording, streaming, mute), switch profile, or several in a row.
 - **Wireless or cable:** works through the receiver and over the USB-C cable, and follows you when you plug the cable in or out.
@@ -29,7 +29,6 @@ The first time Nightdeck connects to your mouse, it copies the settings already 
 
 - **Saving makes the lights flash white** for about a second. The mouse does that whenever its settings are written; Web Hub does the same.
 - **Polling rate changes pause the mouse:** about 5 seconds on the receiver (it restarts), a moment on the cable. Per-game rates therefore change when the game starts and closes, never while you play.
-- **One Ctrl/Shift/Alt key combination per profile** can be stored on the mouse for now. Single keys work on every button.
 - **Nightdeck's own actions** on mouse buttons (open the deck, next profile, deck actions) are triggered by keys the mouse types (F13–F24). Some games with kernel anti-cheat, such as League of Legends, keep those keys from reaching Nightdeck while they're in front. Wirelessly, the Stream Deck button doesn't depend on that.
 - **Firmware:** tested with mouse firmware 8.1.33 and 8.4.46 (shown in Settings). On other versions Nightdeck shows a notice.
 - **Something wrong?** `nightdeck.log` next to `nightdeck.json` (Settings shows where) records polling changes, reconnects and saves. Attach it to an [issue](https://github.com/derpaphobia/nightdeck/issues).
@@ -38,7 +37,7 @@ The first time Nightdeck connects to your mouse, it copies the settings already 
 
 The protocol was decoded from USB captures of Corsair Web Hub; [docs/PROTOCOL.md](docs/PROTOCOL.md) has everything known so far, and [docs/CAPTURE_GUIDE.md](docs/CAPTURE_GUIDE.md) how the captures were made. Settings are files on the mouse: Nightdeck reads them, changes only what it needs to, and only writes what changed.
 
-**Not yet:** lighting effect speed and direction (the mouse uses Web Hub's default speed), turning the lighting off on battery, more than one key combination per profile, and Bluetooth.
+**Not yet:** Watercolor's random/alternating colours, and Bluetooth.
 
 ## Linux (beta)
 

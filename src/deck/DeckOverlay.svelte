@@ -11,6 +11,8 @@
   let error = $state("");
   let keyEls: HTMLButtonElement[] = $state([]);
 
+  let pagesEl = $state<HTMLDivElement>();
+
   const deck = $derived(profile?.deck);
   const page = $derived(deck?.pages[Math.min(pageIndex, deck.pages.length - 1)]);
   const accent = $derived(profile ? accentFrom(profile.lighting.color).accent : undefined);
@@ -30,9 +32,34 @@
     requestAnimationFrame(() => keyEls[focusIndex]?.focus());
   }
 
+  // The window is 560 × 370 with no page tabs. The tabs get their own rows
+  // (wrapping when there are many), and the window grows by exactly that
+  // much, so the keys keep their size.
+  const BASE = { width: 560, height: 370 };
+  let height = BASE.height;
+  async function fit() {
+    if (!inTauri) return;
+    const extra = pagesEl ? pagesEl.offsetHeight + 12 : 0;
+    const want = BASE.height + extra;
+    if (want === height) return;
+    height = want;
+    const [{ getCurrentWindow }, { LogicalSize }] = await Promise.all([
+      import("@tauri-apps/api/window"),
+      import("@tauri-apps/api/dpi"),
+    ]);
+    await getCurrentWindow().setSize(new LogicalSize(BASE.width, want));
+  }
+  $effect(() => {
+    void deck?.pages.map((p) => p.name).join();
+    void pagesEl;
+    requestAnimationFrame(fit);
+  });
+
   load();
   on("deck-opened", () => load());
   on("profile-changed", () => load());
+  // On Windows the deck never has focus; Nightdeck passes its keys on.
+  on<string>("deck-key", (k) => handle(k));
 
   if (inTauri) {
     // Clicking anywhere else closes the deck.
@@ -50,39 +77,55 @@
     }
   }
 
-  function onkeydown(e: KeyboardEvent) {
-    if (!deck || !page) return;
+  /** One deck key, named as the shortcut ("Escape", "Digit3", "Shift+Tab"). Returns true if used. */
+  function handle(key: string): boolean {
+    if (!deck || !page) return false;
     const n = page.keys.length;
     const move = (d: number) => {
-      e.preventDefault();
       focusIndex = (focusIndex + d + n) % n;
       keyEls[focusIndex]?.focus();
     };
-    switch (e.key) {
+    const turn = (d: number) => {
+      pageIndex = (pageIndex + d + deck.pages.length) % deck.pages.length;
+      focusIndex = 0;
+    };
+    switch (key) {
       case "Escape":
         api.hideDeck();
-        break;
+        return true;
+      case "Enter":
+        press(focusIndex);
+        return true;
       case "ArrowRight":
         move(1);
-        break;
+        return true;
       case "ArrowLeft":
         move(-1);
-        break;
+        return true;
       case "ArrowDown":
         move(deck.cols);
-        break;
+        return true;
       case "ArrowUp":
         move(-deck.cols);
-        break;
+        return true;
       case "Tab":
-        if (deck.pages.length > 1) {
-          e.preventDefault();
-          pageIndex = (pageIndex + (e.shiftKey ? -1 : 1) + deck.pages.length) % deck.pages.length;
-        }
-        break;
+      case "Shift+Tab":
+        if (deck.pages.length < 2) return false;
+        turn(key === "Tab" ? 1 : -1);
+        return true;
       default:
-        if (/^[1-9]$/.test(e.key)) press(Number(e.key) - 1);
+        if (/^Digit[1-9]$/.test(key)) {
+          press(Number(key.slice(5)) - 1);
+          return true;
+        }
+        return false;
     }
+  }
+
+  // Where the deck does get focus (Linux, the browser preview).
+  function onkeydown(e: KeyboardEvent) {
+    const key = e.key === "Tab" && e.shiftKey ? "Shift+Tab" : /^[1-9]$/.test(e.key) ? `Digit${e.key}` : e.key;
+    if (handle(key)) e.preventDefault();
   }
 </script>
 
@@ -94,16 +137,22 @@
       <header>
         <span class="mark" aria-hidden="true"></span>
         <span class="name display">{profile.name}</span>
-        {#if deck.pages.length > 1}
+        <span class="esc">1–9 press a key, Tab turns the page, Esc closes.</span>
+      </header>
+      {#if deck.pages.length > 1}
+        <!-- Its own row, scrolling sideways, so many pages don't squash the header. -->
+        <div class="pages" bind:this={pagesEl}>
           <Segmented
             label="Pages"
             options={deck.pages.map((p, i) => ({ value: i, label: p.name }))}
             value={pageIndex}
-            onchange={(v) => (pageIndex = v)}
+            onchange={(v) => {
+              pageIndex = v;
+              focusIndex = 0;
+            }}
           />
-        {/if}
-        <span class="esc">1–9 press a key. Esc or a click outside closes.</span>
-      </header>
+        </div>
+      {/if}
 
       <div class="grid" style:--cols={deck.cols}>
         {#each page.keys as k, i (i)}
@@ -111,6 +160,7 @@
             type="button"
             class="keycap"
             class:empty={!k}
+            class:sel={!!k && i === focusIndex}
             disabled={!k}
             tabindex={k ? 0 : -1}
             aria-label={k?.label ?? "Empty"}
@@ -180,10 +230,29 @@
   .name {
     font-size: var(--t-lg);
     font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .pages {
+    flex: none;
+  }
+
+  /* Many pages wrap onto more rows instead of squashing. */
+  .pages :global(.seg) {
+    flex-wrap: wrap;
+    row-gap: 3px;
+  }
+
+  .pages :global(.seg button) {
+    flex: none;
+    white-space: nowrap;
   }
 
   .esc {
     margin-left: auto;
+    flex: none;
     color: var(--dim);
     font-size: var(--t-sm);
   }

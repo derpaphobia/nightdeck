@@ -730,6 +730,37 @@ fn set_deck_trigger(app: AppHandle, state: State<AppState>, trigger: Option<Repo
 
 static LAST_TOGGLE: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 
+/// Keys the deck answers to. It never has focus on Windows (see
+/// `deck_focus`), so while it's open they're taken as global shortcuts and
+/// passed on as `deck-key` events, and given back when it closes.
+const DECK_KEYS: [&str; 17] = [
+    "Escape", "Enter", "Tab", "Shift+Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Digit1", "Digit2",
+    "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9",
+];
+
+/// Takes the deck's keys (`on`) or gives them back.
+pub(crate) fn deck_keys(app: &AppHandle, on: bool) {
+    if !cfg!(windows) {
+        // Elsewhere the deck has focus and gets the keys itself.
+        return;
+    }
+    let gs = app.global_shortcut();
+    for k in DECK_KEYS {
+        if on {
+            if let Err(e) = gs.register(k) {
+                nlog!("deck: couldn't take {k}: {e}");
+            }
+        } else {
+            let _ = gs.unregister(k);
+        }
+    }
+}
+
+/// Which deck key this shortcut is, if any.
+fn deck_key(shortcut: &Shortcut) -> Option<&'static str> {
+    DECK_KEYS.into_iter().find(|k| k.parse::<Shortcut>().is_ok_and(|s| &s == shortcut))
+}
+
 fn toggle_deck(app: &AppHandle) {
     // The button event and a keyboard shortcut can arrive together; only act once.
     {
@@ -762,6 +793,7 @@ fn toggle_deck(app: &AppHandle) {
     }
     let _ = win.emit("deck-opened", ());
     deck_focus::show(&win);
+    deck_keys(app, true);
 }
 
 /// Top-left corner for the deck: centred on the cursor, but kept inside the
@@ -963,6 +995,12 @@ pub fn run() {
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
+                    if let Some(key) = deck_key(shortcut) {
+                        if event.state() == ShortcutState::Pressed {
+                            let _ = app.emit_to("deck", "deck-key", key);
+                        }
+                        return;
+                    }
                     let button = remote_button(shortcut);
                     if acts_on(button.is_some(), event.state()) {
                         match button {
@@ -1156,6 +1194,16 @@ mod tests {
     fn deck_stays_on_a_second_monitor_left_of_the_first() {
         let left = (-2560, 0, 2560, 1440);
         assert_eq!(deck_origin((-2555, 700), DECK, left), (-2560, 515));
+    }
+
+    #[test]
+    fn deck_keys_parse_and_are_found() {
+        for k in DECK_KEYS {
+            let s: Shortcut = k.parse().unwrap_or_else(|e| panic!("{k}: {e}"));
+            assert_eq!(deck_key(&s), Some(k));
+        }
+        assert_ne!(deck_key(&"Tab".parse().unwrap()), deck_key(&"Shift+Tab".parse().unwrap()));
+        assert_eq!(deck_key(&"F19".parse().unwrap()), None);
     }
 
     #[test]

@@ -7,6 +7,8 @@
 //! can't be activated (WS_EX_NOACTIVATE), is shown without activating, and
 //! clicks on it still work. The game keeps focus the whole time.
 
+use tauri::Manager;
+
 /// Run once at startup.
 pub fn setup(win: &tauri::WebviewWindow) {
     #[cfg(windows)]
@@ -67,6 +69,8 @@ fn close_on_click_outside(win: tauri::WebviewWindow, deck: isize) {
 }
 
 pub fn hide(win: &tauri::WebviewWindow) {
+    // Every way the deck closes ends here: give its keys back to the game.
+    crate::deck_keys(win.app_handle(), false);
     #[cfg(windows)]
     if let Some(deck) = hwnd(win) {
         // Natively, like show: Tauri's own idea of "visible" is never set.

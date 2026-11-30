@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Permissions for the main window and the deck overlay",
   "windows": ["main", "deck"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "core:window:allow-set-size"]
 }

@@ -6,7 +6,8 @@ What changed in each version of Nightdeck, newest first. Each version's section 
 
 0.2.7 was built but never published; everything from it is here.
 
-- **Deck overlay:** restyled to match the app: a chamfered panel, keys as keycaps in a recessed groove, and keys 1–9 numbered. The Deck tab's keys look the same.
+- **Deck overlay:** restyled to match the app: a chamfered panel, keys as keycaps in a recessed groove, and keys 1–9 numbered. The Deck tab's keys look the same. Many pages wrap onto extra rows, and the overlay grows to fit them instead of shrinking the keys.
+- **Fixed:** the deck's keyboard keys (1–9, arrows, Enter, Tab, Esc) did nothing on Windows, because the deck never takes focus from the game. While it's open, Nightdeck now takes those keys and gives them back the moment it closes.
 - **Sleep:** Performance → "Sleep when not used" sets whether and after how many minutes the mouse sleeps (Web Hub's Sleep Time; 15 minutes from the factory).
 - **Power saving** (Lighting): turns the lights off and makes the mouse sleep sooner, with its own time (1 minute from the factory). This is Web Hub's Power saving mode; in 0.2.7 it was wrongly called "lights off on battery".
 - **Lights off while moving** (Lighting): Web Hub's Motion sense power saving.
