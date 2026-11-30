@@ -7,8 +7,10 @@
 //! (capture 16), and so does `Link`.
 //!
 //! Over the cable there's no receiver: the mouse answers as target 0 itself
-//! and refuses target 1 (status 06). `Link::wired` sends both to target 0,
-//! so the rest of the code doesn't need to know how the mouse is connected.
+//! and refuses target 1 (status 06), and its reports are 512 bytes, not 64
+//! (capture 17). `Link::wired` sends both targets to target 0 in reports of
+//! that size, so the rest of the code doesn't need to know how the mouse is
+//! connected.
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -34,19 +36,25 @@ pub enum Proto {
     Malformed(&'static str),
 }
 
-/// One HID report out, one in. `HidDevice` in the app, a script in tests.
+/// Report size through the receiver.
+pub const RECEIVER_REPORT: usize = 64;
+/// Report size on the cable (capture 17).
+pub const CABLE_REPORT: usize = 512;
+
+/// One HID report out (with a leading report-id byte), one in. `HidDevice`
+/// in the app, a script in tests.
 pub trait Transport: Send {
-    fn write(&mut self, report: &[u8; 65]) -> Result<(), Proto>;
-    fn read(&mut self, buf: &mut [u8; 64], timeout_ms: i32) -> Result<usize, Proto>;
+    fn write(&mut self, report: &[u8]) -> Result<(), Proto>;
+    fn read(&mut self, buf: &mut [u8], timeout_ms: i32) -> Result<usize, Proto>;
 }
 
 impl Transport for hidapi::HidDevice {
-    fn write(&mut self, report: &[u8; 65]) -> Result<(), Proto> {
+    fn write(&mut self, report: &[u8]) -> Result<(), Proto> {
         hidapi::HidDevice::write(self, report)?;
         Ok(())
     }
 
-    fn read(&mut self, buf: &mut [u8; 64], timeout_ms: i32) -> Result<usize, Proto> {
+    fn read(&mut self, buf: &mut [u8], timeout_ms: i32) -> Result<usize, Proto> {
         Ok(self.read_timeout(buf, timeout_ms)?)
     }
 }
@@ -55,20 +63,36 @@ pub struct Link<T: Transport> {
     t: T,
     sessions: [Option<u8>; 2],
     wired: bool,
+    size: usize,
 }
 
 impl<T: Transport> Link<T> {
     pub fn new(t: T) -> Self {
-        Self { t, sessions: [None, None], wired: false }
+        Self { t, sessions: [None, None], wired: false, size: RECEIVER_REPORT }
     }
 
     /// The mouse on its cable: receiver and mouse commands both go to it.
     pub fn wired(t: T) -> Self {
-        Self { wired: true, ..Self::new(t) }
+        Self { wired: true, size: CABLE_REPORT, ..Self::new(t) }
     }
 
     pub fn is_wired(&self) -> bool {
         self.wired
+    }
+
+    /// File bytes in one read reply, after `[target] 00 [session] 08 [status]`.
+    pub fn read_chunk(&self) -> usize {
+        self.size - 5
+    }
+
+    /// File bytes in the first write report, after `06 00 [length u32]`.
+    pub fn first_write_chunk(&self) -> usize {
+        self.size - 9
+    }
+
+    /// File bytes in each "write more" report, after `07 00`.
+    pub fn write_chunk(&self) -> usize {
+        self.size - 5
     }
 
     /// Forget both sessions, e.g. after the receiver reset itself.
@@ -83,7 +107,7 @@ impl<T: Transport> Link<T> {
 
     /// Sends a command inside the target's session, opening or reopening the
     /// session when needed.
-    pub fn call(&mut self, target: u8, cmd: u8, args: &[u8]) -> Result<[u8; 64], Proto> {
+    pub fn call(&mut self, target: u8, cmd: u8, args: &[u8]) -> Result<Vec<u8>, Proto> {
         let target = if self.wired { RECEIVER } else { target };
         let session = match self.sessions[target as usize] {
             Some(s) => s,
@@ -122,8 +146,8 @@ impl<T: Transport> Link<T> {
         Ok(session)
     }
 
-    fn send(&mut self, target: u8, session: u8, cmd: u8, args: &[u8]) -> Result<[u8; 64], Proto> {
-        let mut out = [0u8; 65]; // byte 0 is the (absent) report id
+    fn send(&mut self, target: u8, session: u8, cmd: u8, args: &[u8]) -> Result<Vec<u8>, Proto> {
+        let mut out = vec![0u8; self.size + 1]; // byte 0 is the (absent) report id
         out[1] = target;
         out[2] = 0x01;
         out[3] = session;
@@ -132,7 +156,7 @@ impl<T: Transport> Link<T> {
         self.t.write(&out)?;
 
         let deadline = Instant::now() + Duration::from_millis(800);
-        let mut buf = [0u8; 64];
+        let mut buf = vec![0u8; self.size];
         while Instant::now() < deadline {
             let n = self.t.read(&mut buf, 100)?;
             if n >= 5 && buf[0] == target && buf[3] == cmd {
@@ -164,7 +188,7 @@ pub mod testing {
     /// Answers each write with a reply made by `respond`, and records writes.
     pub struct Scripted {
         pub written: Vec<Vec<u8>>,
-        pending: VecDeque<[u8; 64]>,
+        pending: VecDeque<Vec<u8>>,
         respond: Box<dyn FnMut(&[u8]) -> Option<Vec<u8>> + Send>,
     }
 
@@ -195,22 +219,23 @@ pub mod testing {
     }
 
     impl Transport for Scripted {
-        fn write(&mut self, report: &[u8; 65]) -> Result<(), Proto> {
+        fn write(&mut self, report: &[u8]) -> Result<(), Proto> {
             let packet = report[1..].to_vec();
-            if let Some(r) = (self.respond)(&packet) {
-                let mut buf = [0u8; 64];
-                buf[..r.len()].copy_from_slice(&r);
-                self.pending.push_back(buf);
+            if let Some(mut r) = (self.respond)(&packet) {
+                // A reply is as long as the report that asked for it.
+                r.resize(packet.len(), 0);
+                self.pending.push_back(r);
             }
             self.written.push(packet);
             Ok(())
         }
 
-        fn read(&mut self, buf: &mut [u8; 64], _timeout_ms: i32) -> Result<usize, Proto> {
+        fn read(&mut self, buf: &mut [u8], _timeout_ms: i32) -> Result<usize, Proto> {
             match self.pending.pop_front() {
                 Some(r) => {
-                    *buf = r;
-                    Ok(64)
+                    let n = r.len().min(buf.len());
+                    buf[..n].copy_from_slice(&r[..n]);
+                    Ok(n)
                 }
                 None => Ok(0),
             }
@@ -305,11 +330,11 @@ mod tests {
 }
 
 impl Transport for Box<dyn Transport> {
-    fn write(&mut self, report: &[u8; 65]) -> Result<(), Proto> {
+    fn write(&mut self, report: &[u8]) -> Result<(), Proto> {
         (**self).write(report)
     }
 
-    fn read(&mut self, buf: &mut [u8; 64], timeout_ms: i32) -> Result<usize, Proto> {
+    fn read(&mut self, buf: &mut [u8], timeout_ms: i32) -> Result<usize, Proto> {
         (**self).read(buf, timeout_ms)
     }
 }

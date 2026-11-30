@@ -412,9 +412,9 @@ fn spawn_device_watcher(app: AppHandle) {
             if now != Connection::Simulated && current == Connection::Simulated {
                 import_from_mouse(&app);
             }
-            if now == Connection::Receiver {
-                // Changes made over the cable go out now that the mouse is on
-                // the receiver; unchanged files aren't written again.
+            if now != Connection::Simulated {
+                // Anything that didn't reach the mouse goes out now; unchanged
+                // files aren't written again.
                 let profile = state.store.lock().active().clone();
                 apply_profile(&state, &profile);
                 let _ = app.emit("store-changed", ());

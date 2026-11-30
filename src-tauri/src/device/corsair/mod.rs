@@ -140,21 +140,9 @@ impl Nightsword {
         }
     }
 
-    /// Over the cable the mouse refuses the second part of a file write
-    /// (`07`, status 03; log of 2026-11-30), so nothing is written there
-    /// until a Web Hub capture shows how the cable does it. Settings stay
-    /// saved in Nightdeck and go out when the mouse is back on the receiver.
-    fn writable(&self) -> Result<(), DeviceError> {
-        if self.link.is_wired() {
-            Err(DeviceError::ProtocolPending)
-        } else {
-            Ok(())
-        }
-    }
-
     // ---------- Transport ----------
 
-    fn transact(&mut self, target: u8, cmd: u8, args: &[u8]) -> Result<[u8; 64], Proto> {
+    fn transact(&mut self, target: u8, cmd: u8, args: &[u8]) -> Result<Vec<u8>, Proto> {
         self.link.call(target, cmd, args)
     }
 
@@ -348,7 +336,6 @@ impl Backend for Nightsword {
     }
 
     fn apply_performance(&mut self, p: &Performance) -> Result<(), DeviceError> {
-        self.writable()?;
         self.with_host_mode(|me| {
             let tree = me.refresh_tree()?;
             me.performance_in(&tree, p)
@@ -357,7 +344,6 @@ impl Backend for Nightsword {
     }
 
     fn apply_lighting(&mut self, l: &Lighting) -> Result<(), DeviceError> {
-        self.writable()?;
         self.with_host_mode(|me| {
             let tree = me.refresh_tree()?;
             me.lighting_in(tree, l)
@@ -368,9 +354,6 @@ impl Backend for Nightsword {
     /// One host-mode session and one look-up of the profile's files for
     /// everything, instead of one each: switching profiles is quicker.
     fn apply_profile(&mut self, p: &Profile) -> [Result<(), DeviceError>; 3] {
-        if self.link.is_wired() {
-            return [self.writable(), self.writable(), self.writable()];
-        }
         let mut parts = [Ok(()), Ok(()), Ok(())];
         let session = self.with_host_mode(|me| {
             let tree = me.refresh_tree()?;
@@ -435,7 +418,6 @@ impl Backend for Nightsword {
     }
 
     fn apply_buttons(&mut self, b: &BTreeMap<String, Binding>) -> Result<(), DeviceError> {
-        self.writable()?;
         buttons_result(self.with_host_mode(|me| {
             let tree = me.refresh_tree()?;
             me.buttons_in(&tree, b)
@@ -459,6 +441,45 @@ mod tests {
 
     fn mouse(state: &fake::Shared) -> Nightsword {
         Nightsword::with_transport(Box::new(fake::transport(state)))
+    }
+
+    fn wired(state: &fake::Shared) -> Nightsword {
+        Nightsword::with_link(Link::wired(Box::new(fake::transport(state))))
+    }
+
+    #[test]
+    fn cable_writes_a_file_in_one_report_like_web_hub() {
+        // Capture 17 (frame 30383): Web Hub on the cable sets DPI stage 1 to
+        // 800. The whole 88-byte DPI file goes in one 512-byte report.
+        let state = fake::capture_16_wired();
+        let mut m = wired(&state);
+        let mut p = Profile::new("a".into(), "A".into());
+        assert!(m.import(&mut p));
+        p.performance.dpi_stages[0].dpi = 800;
+        m.apply_performance(&p.performance).unwrap();
+        let s = state.lock().unwrap();
+        let dpi = s.writes.iter().find(|(id, _)| *id == 0x6d62).expect("DPI file written");
+        assert_eq!(
+            dpi.1,
+            fake::hex("3d d4 0e 00 1f 00 1f 00 00 80 18 00 20 03 00 00 19 00 20 03 00 00 1a 00 b0 04 00 00 1b 00 40 06 00 00 1c 00 80 0c 00 00 1d 00 c8 00 00 00 2f 00 00 00 ff 00 30 00 00 7f ff 00 31 00 00 ff ff 00 32 00 00 ff 00 00 33 00 ff 00 00 00 34 00 80 00 80 00 49 00 ff ff ff 00")
+        );
+        // Then the header, as Web Hub does; no "write more", only target 0.
+        assert_eq!(s.writes.last().map(|(id, _)| *id), Some(0x6d60));
+        assert!(!s.commands.contains(&(0, 0x07)));
+        assert!(s.commands.iter().all(|(t, _)| *t == 0));
+    }
+
+    #[test]
+    fn cable_reads_a_whole_file_in_one_reply() {
+        let state = fake::capture_16_wired();
+        let mut p = Profile::new("a".into(), "A".into());
+        assert!(wired(&state).import(&mut p));
+        // Stage 3's colour sits past byte 59, where 64-byte reads used to stop.
+        assert_eq!(p.performance.dpi_stages[2].color, "#ffff00");
+        let reads = state.lock().unwrap().commands.iter().filter(|c| **c == (0, 0x08)).count();
+        let opens = state.lock().unwrap().commands.iter().filter(|c| **c == (0, 0x0d)).count();
+        // At most one read per file opened: none needs a second piece.
+        assert!(reads <= opens, "{reads} reads for {opens} files");
     }
 
     #[test]

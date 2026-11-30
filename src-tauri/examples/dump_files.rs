@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 
 fn main() {
     let wired = std::env::args().any(|a| a == "--wired");
-    let (pid, t) = if wired { (0x2b1c, 0u8) } else { (0x2b1b, 1u8) };
+    // The cable uses 512-byte reports, the receiver 64 (capture 17).
+    let (pid, t, size) = if wired { (0x2b1c, 0u8, 512usize) } else { (0x2b1b, 1u8, 64usize) };
     let api = hidapi::HidApi::new().expect("hidapi");
     let info = api
         .device_list()
@@ -17,7 +18,7 @@ fn main() {
 
     let send = |target: u8, cmd: u8, args: &[u8], session: &mut [u8; 2]| -> Vec<u8> {
         for attempt in 0..2 {
-            let mut out = [0u8; 65];
+            let mut out = vec![0u8; size + 1];
             out[1] = target;
             out[2] = 1;
             out[3] = if cmd == 0x1b { 0 } else { session[target as usize] };
@@ -25,7 +26,7 @@ fn main() {
             out[5..5 + args.len()].copy_from_slice(args);
             dev.write(&out).unwrap();
             let deadline = Instant::now() + Duration::from_millis(800);
-            let mut buf = [0u8; 64];
+            let mut buf = vec![0u8; size];
             while Instant::now() < deadline {
                 let n = dev.read_timeout(&mut buf, 100).unwrap();
                 if n >= 5 && buf[0] == target && buf[3] == cmd {
@@ -41,7 +42,7 @@ fn main() {
             if cmd == 0x1b {
                 panic!("no handshake reply");
             }
-            let mut out = [0u8; 65];
+            let mut out = vec![0u8; size + 1];
             out[1] = target;
             out[2] = 1;
             out[4] = 0x1b;
@@ -67,12 +68,12 @@ fn main() {
             println!("  open {res:04x} -> status {:02x}", open[4]);
             return vec![];
         }
-        let size = send(t, 0x09, &[0], session);
-        let len = u16::from_le_bytes([size[7], size[8]]) as usize;
+        let reply = send(t, 0x09, &[0], session);
+        let len = u16::from_le_bytes([reply[7], reply[8]]) as usize;
         let mut data = vec![];
         while data.len() < len {
             let c = send(t, 0x08, &[0], session);
-            let take = (len - data.len()).min(59);
+            let take = (len - data.len()).min(size - 5);
             data.extend_from_slice(&c[5..5 + take]);
         }
         send(t, 0x05, &[1, 0], session);

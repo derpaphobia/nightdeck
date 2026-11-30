@@ -18,6 +18,8 @@ pub struct State {
     pub deletes: Vec<u16>,
     /// Every set-property command, in order: (target, prop, value).
     pub sets: Vec<(u8, u8, u32)>,
+    /// Every command answered, in order: (target, command).
+    pub commands: Vec<(u8, u8)>,
     /// Stop answering once this many commands were answered.
     pub answer_limit: Option<usize>,
     /// Don't answer the first write chunk to this file (a timeout).
@@ -42,6 +44,9 @@ fn respond(s: &mut State, p: &[u8]) -> Option<Vec<u8>> {
     }
     s.answered += 1;
     let (target, session, cmd) = (p[0], p[2], p[3]);
+    s.commands.push((target, cmd));
+    // Pieces are as long as the reports they come in (64 or 512 bytes).
+    let size = p.len();
     let mut r = vec![target, 0x00, session, cmd, 0x00];
     match cmd {
         0x1b => {
@@ -64,26 +69,26 @@ fn respond(s: &mut State, p: &[u8]) -> Option<Vec<u8>> {
         }
         0x09 => {
             // The real mouse reports size 0 unless it's in host mode (prop 03 = 2).
-            let host = s.props.get(&(1, 0x03)) == Some(&2);
+            let host = s.props.get(&(target, 0x03)) == Some(&2);
             let len = if host { s.open.and_then(|id| s.files.get(&id)).map_or(0, |f| f.len()) as u16 } else { 0 };
             r.extend_from_slice(&[0x00, 0x0e]);
             r.extend_from_slice(&len.to_le_bytes());
         }
         0x08 => {
             let file = s.open.and_then(|id| s.files.get(&id)).cloned().unwrap_or_default();
-            let end = (s.read_pos + 59).min(file.len());
+            let end = (s.read_pos + size - 5).min(file.len());
             r.extend_from_slice(&file[s.read_pos..end]);
             s.read_pos = end;
         }
         0x06 if s.open.is_some() && s.open == s.fail_write => return None,
         0x06 => {
             let len = u32::from_le_bytes([p[5], p[6], p[7], p[8]]) as usize;
-            let data = p[9..9 + len.min(55)].to_vec();
+            let data = p[9..9 + len.min(size - 9)].to_vec();
             s.pending = Some((s.open?, len, data));
         }
         0x07 => {
             if let Some((_, len, data)) = s.pending.as_mut() {
-                let take = (*len - data.len()).min(59);
+                let take = (*len - data.len()).min(size - 5);
                 data.extend_from_slice(&p[5..5 + take]);
             }
         }
@@ -112,6 +117,18 @@ pub fn transport(state: &Shared) -> Scripted {
 
 pub fn hex(s: &str) -> Vec<u8> {
     super::transport::testing::hex(s)
+}
+
+/// The same mouse on its cable: it answers as target 0 (capture 17), with
+/// onboard profile 0 active.
+pub fn capture_16_wired() -> Shared {
+    let state = capture_16();
+    {
+        let mut s = state.lock().unwrap();
+        s.props = s.props.iter().map(|(&(_, prop), &v)| ((0, prop), v)).collect();
+        s.props.insert((0, 0x6e), 0);
+    }
+    state
 }
 
 /// The owner's mouse as seen in capture 16: two profiles, profile 1 active.

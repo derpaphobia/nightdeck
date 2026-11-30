@@ -31,7 +31,7 @@ pub fn read_file<T: Transport>(link: &mut Link<T>, res: u16) -> Result<Vec<u8>, 
         let mut data = Vec::with_capacity(len);
         while data.len() < len {
             let chunk = link.call(MOUSE, READ, &[0x00])?;
-            let take = (len - data.len()).min(59);
+            let take = (len - data.len()).min(link.read_chunk());
             data.extend_from_slice(&chunk[5..5 + take]);
         }
         Ok(data)
@@ -45,11 +45,11 @@ pub fn write_file<T: Transport>(link: &mut Link<T>, res: u16, data: &[u8]) -> Re
     link.call(MOUSE, OPEN, &[0x00, lo, hi])?;
     let result = (|| {
         let len = (data.len() as u32).to_le_bytes();
-        let first = data.len().min(55);
+        let first = data.len().min(link.first_write_chunk());
         let mut args = vec![0x00, len[0], len[1], len[2], len[3]];
         args.extend_from_slice(&data[..first]);
         link.call(MOUSE, WRITE, &args)?;
-        for chunk in data[first..].chunks(59) {
+        for chunk in data[first..].chunks(link.write_chunk()) {
             let mut args = vec![0x00];
             args.extend_from_slice(chunk);
             link.call(MOUSE, WRITE_MORE, &args)?;
