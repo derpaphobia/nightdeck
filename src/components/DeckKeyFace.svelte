@@ -19,16 +19,27 @@
     grid-template-rows: 1fr auto;
     justify-items: center;
     align-items: center;
-    padding: 10px 8px 9px;
-    border-radius: inherit;
-    background: radial-gradient(120% 90% at 50% 0%, color-mix(in oklab, var(--c) 20%, transparent), transparent 70%);
-    box-shadow: inset 0 -3px 0 color-mix(in oklab, var(--c) 80%, transparent);
+    padding: 12px 8px 12px;
+    background: radial-gradient(110% 80% at 50% 0%, color-mix(in oklab, var(--c) 18%, transparent), transparent 70%);
+  }
+
+  /* The key's own colour, lit like an LED strip along the bottom edge. */
+  .face::after {
+    content: "";
+    position: absolute;
+    left: 22%;
+    right: 22%;
+    bottom: 5px;
+    height: 3px;
+    background: var(--c);
+    box-shadow: 0 0 10px color-mix(in oklab, var(--c) 70%, transparent);
   }
 
   .glyph {
     font-size: 1.75rem;
     line-height: 1;
     color: var(--c);
+    filter: drop-shadow(0 0 8px color-mix(in oklab, var(--c) 45%, transparent));
   }
 
   .label {

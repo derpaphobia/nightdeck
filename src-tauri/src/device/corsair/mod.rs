@@ -113,8 +113,8 @@ pub struct Nightsword {
     /// The active onboard profile's files. Kept between changes and read
     /// again when the mouse's active onboard profile changes.
     tree: Option<ProfileTree>,
-    /// The profile header as last read or written.
-    header: Option<Vec<u8>>,
+    /// Files as last read or written (the header, the button files).
+    known: files::Known,
     /// The bindings last sent (as JSON), so unchanged buttons aren't sent again.
     last_buttons: Option<String>,
 }
@@ -171,7 +171,7 @@ impl Nightsword {
             battery: None,
             firmware: None,
             tree: None,
-            header: None,
+            known: files::Known::default(),
             last_buttons: None,
         }
     }
@@ -215,7 +215,7 @@ impl Nightsword {
     /// Drops everything remembered about the mouse's files.
     fn forget(&mut self) {
         self.tree = None;
-        self.header = None;
+        self.known.clear();
         self.last_dpi = None;
         self.last_light = None;
         self.last_props.clear();
@@ -400,20 +400,15 @@ impl Nightsword {
 
     /// Button remaps. Runs in host mode. Returns what couldn't be sent.
     fn buttons_in(&mut self, tree: &ProfileTree, b: &BTreeMap<String, Binding>) -> Result<Vec<String>, Proto> {
-        buttons::apply(&mut self.link, tree, b)
+        buttons::apply(&mut self.link, &mut self.known, tree, b)
     }
 
     /// Web Hub updates the profile's "last changed" time after every change.
     fn touch_profile(&mut self, tree: &ProfileTree) -> Result<(), Proto> {
-        let mut header = match self.header.take() {
-            Some(h) => h,
-            None => self.read_file(tree.header_id)?,
-        };
+        let mut header = self.known.read(&mut self.link, tree.header_id)?;
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as u32).unwrap_or(0);
         touch_header(&mut header, now);
-        self.write_file(tree.header_id, &header)?;
-        self.header = Some(header);
-        Ok(())
+        self.known.write(&mut self.link, tree.header_id, &header)
     }
 
     /// `import` without the host-mode wrapper.
@@ -721,6 +716,23 @@ mod tests {
         assert_eq!(after.iter().filter(|(_, c)| *c == 0x06).count(), 2);
         let ids: Vec<u16> = s.writes.iter().rev().take(2).map(|(id, _)| *id).collect();
         assert_eq!(ids, vec![0x6d60, 0x6d6e]);
+    }
+
+    #[test]
+    fn button_change_reads_nothing_the_second_time() {
+        let state = fake::capture_16();
+        let mut m = mouse(&state);
+        let mut p = Profile::new("a".into(), "A".into());
+        p.buttons.insert("forward".into(), Binding::Hotkey { keys: vec!["A".into()] });
+        assert!(m.apply_profile(&p).iter().all(|r| r.is_ok()));
+        let before = state.lock().unwrap().commands.len();
+        p.buttons.insert("forward".into(), Binding::Hotkey { keys: vec!["B".into()] });
+        assert!(m.apply_profile(&p).iter().all(|r| r.is_ok()));
+        let s = state.lock().unwrap();
+        let after = &s.commands[before..];
+        assert!(!after.iter().any(|(_, c)| *c == 0x08), "{after:02x?}");
+        // The front side button's action file now holds B.
+        assert_eq!(s.writes.iter().filter(|(_, f)| *f == fake::hex("6e 07 01 00 00 00 00 00 01 05")).count(), 1);
     }
 
     #[test]

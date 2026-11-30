@@ -1,5 +1,6 @@
 <script lang="ts">
   import DeckKeyFace from "../components/DeckKeyFace.svelte";
+  import Segmented from "../components/Segmented.svelte";
   import { api, inTauri, on } from "../lib/api";
   import { accentFrom } from "../lib/mouse";
   import type { Profile } from "../lib/types";
@@ -89,37 +90,42 @@
 
 {#if deck && page && profile}
   <div class="panel" style:--accent={accent}>
-    <header>
-      <span class="name">{profile.name}</span>
-      {#if deck.pages.length > 1}
-        <nav class="pages" aria-label="Pages">
-          {#each deck.pages as p, i}
-            <button type="button" aria-current={i === pageIndex ? "page" : undefined} onclick={() => (pageIndex = i)}>{p.name}</button>
-          {/each}
-        </nav>
-      {/if}
-      <span class="esc">Click outside to close</span>
-    </header>
+    <div class="inner">
+      <header>
+        <span class="mark" aria-hidden="true"></span>
+        <span class="name display">{profile.name}</span>
+        {#if deck.pages.length > 1}
+          <Segmented
+            label="Pages"
+            options={deck.pages.map((p, i) => ({ value: i, label: p.name }))}
+            value={pageIndex}
+            onchange={(v) => (pageIndex = v)}
+          />
+        {/if}
+        <span class="esc">1–9 press a key. Esc or a click outside closes.</span>
+      </header>
 
-    <div class="grid" style:--cols={deck.cols}>
-      {#each page.keys as k, i (i)}
-        <button
-          type="button"
-          class="key"
-          class:empty={!k}
-          disabled={!k}
-          tabindex={k ? 0 : -1}
-          aria-label={k?.label ?? "Empty"}
-          bind:this={keyEls[i]}
-          onfocus={() => (focusIndex = i)}
-          onclick={() => press(i)}
-        >
-          <DeckKeyFace {k} />
-        </button>
-      {/each}
+      <div class="grid" style:--cols={deck.cols}>
+        {#each page.keys as k, i (i)}
+          <button
+            type="button"
+            class="keycap"
+            class:empty={!k}
+            disabled={!k}
+            tabindex={k ? 0 : -1}
+            aria-label={k?.label ?? "Empty"}
+            bind:this={keyEls[i]}
+            onfocus={() => (focusIndex = i)}
+            onclick={() => press(i)}
+          >
+            <DeckKeyFace {k} />
+            {#if k && i < 9}<span class="num" aria-hidden="true">{i + 1}</span>{/if}
+          </button>
+        {/each}
+      </div>
+
+      {#if error}<p class="err">{error}</p>{/if}
     </div>
-
-    {#if error}<p class="err">{error}</p>{/if}
   </div>
 {/if}
 
@@ -130,47 +136,50 @@
     overflow: hidden;
   }
 
+  /* A chamfered housing: the outer layer is the edge line, the inner one the
+     panel, cut slightly smaller so the edge shows along the bevels too. */
   .panel {
+    --cut: 18px;
     position: fixed;
     inset: 8px;
+    padding: 1px;
+    background: color-mix(in oklab, var(--accent) 22%, var(--edge));
+    clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+    animation: open 140ms ease-out;
+  }
+
+  .inner {
+    --cut: 17.5px;
+    height: 100%;
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 12px 14px 14px;
-    border-radius: 18px;
-    background: rgb(30 34 41 / 0.94);
-    border: 1px solid var(--seam);
-    backdrop-filter: blur(24px);
-    animation: open 140ms ease-out;
+    gap: 12px;
+    padding: 12px 16px 16px;
+    background:
+      radial-gradient(90% 60% at 50% 0%, color-mix(in oklab, var(--accent) 7%, transparent), transparent 70%),
+      rgb(27 32 40 / 0.97);
+    clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
   }
 
   header {
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: 14px;
+    min-height: 34px;
+  }
+
+  /* Nightdeck's diamond, lit in the accent. */
+  .mark {
+    width: 9px;
+    height: 9px;
+    background: var(--accent);
+    transform: rotate(45deg);
+    box-shadow: 0 0 10px color-mix(in oklab, var(--accent) 60%, transparent);
   }
 
   .name {
+    font-size: var(--t-lg);
     font-weight: 600;
-  }
-
-  .pages {
-    display: flex;
-    gap: 2px;
-  }
-
-  .pages button {
-    border: 0;
-    background: transparent;
-    color: var(--fog);
-    padding: 3px 10px;
-    border-radius: 6px;
-    cursor: pointer;
-  }
-
-  .pages button[aria-current="page"] {
-    background: var(--slate-hi);
-    color: var(--frost);
   }
 
   .esc {
@@ -179,42 +188,21 @@
     font-size: var(--t-sm);
   }
 
+  /* The keys sit in a recessed groove, like the segmented controls. */
   .grid {
+    --cut: 12px;
     flex: 1;
     display: grid;
     grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
     grid-auto-rows: 1fr;
     gap: 8px;
-  }
-
-  .key {
-    position: relative;
-    border-radius: var(--r-key);
-    border: 1px solid var(--seam);
-    background: var(--slate-hi);
-    cursor: pointer;
-    padding: 0;
-    transition: transform 80ms, border-color 80ms;
-  }
-
-  .key:hover,
-  .key:focus-visible {
-    border-color: var(--accent);
-    outline: none;
-  }
-
-  .key:active {
-    transform: scale(0.96);
-  }
-
-  .key.empty {
-    background: transparent;
-    border-style: dashed;
-    border-color: color-mix(in oklab, var(--seam) 60%, transparent);
-    cursor: default;
+    padding: 8px;
+    background: var(--groove);
+    clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
   }
 
   .err {
+    margin: 0;
     color: var(--danger);
     font-size: var(--t-sm);
   }

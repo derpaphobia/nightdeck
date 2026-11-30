@@ -12,7 +12,7 @@ use super::codec::{
     action_file, entry_flag, free_resource_id, parse_action, parse_buttons,
     patch_buttons, patch_flags, touch_header, OnboardAction,
 };
-use super::files::{delete_file, read_file, used_ids, write_file, ProfileTree, F_PROFILE_LIST};
+use super::files::{read_file, used_ids, Known, ProfileTree, F_PROFILE_LIST};
 use super::hid_keys::{hid_usage, key_name};
 use super::transport::{Link, Proto, Transport};
 use crate::profiles::{Binding, Profile};
@@ -162,12 +162,13 @@ fn with_combos(list: &[u8], slot: u32, combos: &[u16]) -> Vec<u8> {
 /// messages for bindings that couldn't be sent; everything else was.
 pub fn apply<T: Transport>(
     link: &mut Link<T>,
+    known: &mut Known,
     tree: &ProfileTree,
     bindings: &BTreeMap<String, Binding>,
 ) -> Result<Vec<String>, Proto> {
-    let buttons_file = read_file(link, tree.header.buttons)?;
-    let flags_file = read_file(link, tree.header.flags)?;
-    let list_file = read_file(link, F_PROFILE_LIST)?;
+    let buttons_file = known.read(link, tree.header.buttons)?;
+    let flags_file = known.read(link, tree.header.flags)?;
+    let list_file = known.read(link, F_PROFILE_LIST)?;
     let entries = parse_buttons(&buttons_file);
     let (mut buttons, mut flags) = (buttons_file.clone(), flags_file.clone());
     let mut used: Option<BTreeSet<u16>> = None;
@@ -211,11 +212,11 @@ pub fn apply<T: Transport>(
             combos.push(file_id);
         }
         let current = match entry {
-            Some(_) => read_file(link, file_id).ok().and_then(|f| parse_action(&f)),
+            Some(_) => known.read(link, file_id).ok().and_then(|f| parse_action(&f)),
             None => None,
         };
         if current.as_ref() != Some(&action) {
-            write_file(link, file_id, &action_file(&action))?;
+            known.write(link, file_id, &action_file(&action))?;
             wrote = true;
         }
         buttons = patch_buttons(buttons, id, Some((file_id, entry_flag(&action))));
@@ -231,18 +232,18 @@ pub fn apply<T: Transport>(
         (tree.header.buttons, &buttons, &buttons_file),
     ] {
         if new != old {
-            write_file(link, file_id, new)?;
+            known.write(link, file_id, new)?;
             wrote = true;
         }
     }
     if wrote {
-        let mut header = read_file(link, tree.header_id)?;
+        let mut header = known.read(link, tree.header_id)?;
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as u32).unwrap_or(0);
         touch_header(&mut header, now);
-        write_file(link, tree.header_id, &header)?;
+        known.write(link, tree.header_id, &header)?;
     }
     for d in deletes {
-        delete_file(link, d)?;
+        known.delete(link, d)?;
     }
 
     Ok(problems)

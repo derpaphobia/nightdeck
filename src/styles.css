@@ -354,6 +354,65 @@ kbd {
   padding: 1px 7px;
 }
 
+/* Deck keys, in the overlay and the Deck tab: chamfered keycaps sitting in a
+   groove. Edges are inset shadows, because the chamfer clips outlines. */
+.keycap {
+  --cut: 12px;
+  position: relative;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  background: linear-gradient(180deg, #262d38, var(--housing) 70%);
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.06),
+    inset 0 0 0 1px var(--edge);
+  transition:
+    transform 80ms,
+    box-shadow 120ms,
+    filter 120ms;
+}
+
+.keycap:hover {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.06),
+    inset 0 0 0 1px color-mix(in oklab, var(--accent) 55%, var(--edge));
+}
+
+.keycap:focus-visible,
+.keycap.sel {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 2px var(--accent),
+    inset 0 0 18px color-mix(in oklab, var(--accent) 22%, transparent);
+}
+
+.keycap:active:not(.empty) {
+  transform: translateY(1px);
+  filter: brightness(1.18);
+}
+
+.keycap.empty {
+  background: var(--groove);
+  box-shadow: inset 0 2px 6px rgb(0 0 0 / 0.45);
+  cursor: default;
+}
+
+/* The key number (1–9 press it in the overlay). */
+.keycap .num {
+  position: absolute;
+  top: 6px;
+  right: 9px;
+  font-family: var(--font-display);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  color: var(--dim);
+}
+
+.keycap:focus-visible .num {
+  color: var(--accent);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

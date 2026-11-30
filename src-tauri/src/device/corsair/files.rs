@@ -4,7 +4,7 @@
 use super::codec::Header;
 use super::transport::{Link, Proto, Transport};
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::codec::{light_effect_file, parse_buttons, parse_header, parse_profile_list};
 use super::transport::MOUSE;
@@ -58,6 +58,41 @@ pub fn write_file<T: Transport>(link: &mut Link<T>, res: u16, data: &[u8]) -> Re
     })();
     let _ = link.call(MOUSE, CLOSE, &[0x01, 0x00]);
     result
+}
+
+/// Files as last read from or written to the mouse, so a change doesn't
+/// read them again: every read and write happens in host mode, and host mode
+/// turns the lights white. Cleared whenever the mouse may have changed
+/// behind Nightdeck's back (another onboard profile, a restore, an error).
+#[derive(Default)]
+pub struct Known(BTreeMap<u16, Vec<u8>>);
+
+impl Known {
+    pub fn read<T: Transport>(&mut self, link: &mut Link<T>, res: u16) -> Result<Vec<u8>, Proto> {
+        if let Some(f) = self.0.get(&res) {
+            return Ok(f.clone());
+        }
+        let f = read_file(link, res)?;
+        self.0.insert(res, f.clone());
+        Ok(f)
+    }
+
+    pub fn write<T: Transport>(&mut self, link: &mut Link<T>, res: u16, data: &[u8]) -> Result<(), Proto> {
+        // Unknown until the write has gone through.
+        self.0.remove(&res);
+        write_file(link, res, data)?;
+        self.0.insert(res, data.to_vec());
+        Ok(())
+    }
+
+    pub fn delete<T: Transport>(&mut self, link: &mut Link<T>, res: u16) -> Result<(), Proto> {
+        self.0.remove(&res);
+        delete_file(link, res)
+    }
+
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
 }
 
 /// `0c lo hi`, seen when Web Hub restores a button (capture 11).

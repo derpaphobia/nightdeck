@@ -114,7 +114,7 @@
     {#each page.keys as k, i (i)}
       <button
         type="button"
-        class="key"
+        class="key keycap"
         class:empty={!k}
         class:sel={selected === i}
         class:over={dragFrom !== null && dragFrom !== i}
@@ -260,27 +260,16 @@
   }
 
   .key {
-    position: relative;
     aspect-ratio: 1;
-    border-radius: var(--r-key);
-    border: 1px solid var(--seam);
-    background: var(--slate-hi);
-    cursor: pointer;
-    padding: 0;
   }
 
+  /* Empty keys here are where a new key goes, so they can be clicked. */
   .key.empty {
-    background: transparent;
-    border-style: dashed;
-  }
-
-  .key.sel {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 2px var(--accent);
+    cursor: pointer;
   }
 
   .key.over:hover {
-    border-color: var(--fog);
+    filter: brightness(1.25);
   }
 
   .plus {
