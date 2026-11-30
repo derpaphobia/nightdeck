@@ -7,6 +7,12 @@
 pub const REMOTE_BUTTONS: [&str; 9] =
     ["right", "middle", "tiltLeft", "tiltRight", "forward", "back", "profile", "dpiUp", "dpiDown"];
 
+/// What the Stream Deck button types (see `buttons.rs`). Wirelessly Nightdeck
+/// follows the button's own event; on the cable that event only comes in
+/// host mode, which stops the DPI buttons working, so Nightdeck listens for
+/// this key instead.
+pub const STREAM_DECK_SHORTCUT: &str = "F24";
+
 /// HID usage of the key a button types for a Nightdeck action (F13 = 0x68).
 pub fn remote_key(button: &str) -> Option<u8> {
     REMOTE_BUTTONS.iter().position(|b| *b == button).map(|i| 0x68 + i as u8)

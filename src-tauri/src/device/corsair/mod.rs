@@ -140,6 +140,18 @@ impl Nightsword {
         }
     }
 
+    /// Over the cable the mouse refuses the second part of a file write
+    /// (`07`, status 03; log of 2026-11-30), so nothing is written there
+    /// until a Web Hub capture shows how the cable does it. Settings stay
+    /// saved in Nightdeck and go out when the mouse is back on the receiver.
+    fn writable(&self) -> Result<(), DeviceError> {
+        if self.link.is_wired() {
+            Err(DeviceError::ProtocolPending)
+        } else {
+            Ok(())
+        }
+    }
+
     // ---------- Transport ----------
 
     fn transact(&mut self, target: u8, cmd: u8, args: &[u8]) -> Result<[u8; 64], Proto> {
@@ -336,6 +348,7 @@ impl Backend for Nightsword {
     }
 
     fn apply_performance(&mut self, p: &Performance) -> Result<(), DeviceError> {
+        self.writable()?;
         self.with_host_mode(|me| {
             let tree = me.refresh_tree()?;
             me.performance_in(&tree, p)
@@ -344,6 +357,7 @@ impl Backend for Nightsword {
     }
 
     fn apply_lighting(&mut self, l: &Lighting) -> Result<(), DeviceError> {
+        self.writable()?;
         self.with_host_mode(|me| {
             let tree = me.refresh_tree()?;
             me.lighting_in(tree, l)
@@ -354,6 +368,9 @@ impl Backend for Nightsword {
     /// One host-mode session and one look-up of the profile's files for
     /// everything, instead of one each: switching profiles is quicker.
     fn apply_profile(&mut self, p: &Profile) -> [Result<(), DeviceError>; 3] {
+        if self.link.is_wired() {
+            return [self.writable(), self.writable(), self.writable()];
+        }
         let mut parts = [Ok(()), Ok(()), Ok(())];
         let session = self.with_host_mode(|me| {
             let tree = me.refresh_tree()?;
@@ -418,6 +435,7 @@ impl Backend for Nightsword {
     }
 
     fn apply_buttons(&mut self, b: &BTreeMap<String, Binding>) -> Result<(), DeviceError> {
+        self.writable()?;
         buttons_result(self.with_host_mode(|me| {
             let tree = me.refresh_tree()?;
             me.buttons_in(&tree, b)

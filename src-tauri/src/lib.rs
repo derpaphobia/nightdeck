@@ -339,42 +339,86 @@ fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> 
     Ok(())
 }
 
-/// Re-checks what's plugged in. Called by the UI every few seconds.
+/// What the device watcher found. Called by the UI every few seconds.
 #[tauri::command(async)]
-fn refresh_device(app: AppHandle, state: State<AppState>) -> DeviceInfo {
-    let force_mock = state.store.lock().settings.force_mock;
-    let mut dev = state.device.lock();
-    let current = DeviceInfo { battery: None, ..dev.info() };
-    let mut api = state.api.lock();
-    let _ = api.refresh_devices();
-    let still_there = current.connection == Connection::Simulated
-        || api
-            .device_list()
-            .any(|d| d.vendor_id() == current.vid && d.product_id() == current.pid);
-    // Plugging the cable in moves the mouse's commands to the cable.
-    let cable_plugged_in = current.connection == Connection::Receiver
-        && api.device_list().any(|d| {
-            d.vendor_id() == device::CORSAIR_VID
-                && d.product_id() == device::corsair::MOUSE_PID
-                && d.usage_page() == device::corsair::VENDOR_PAGE
-        });
-    if current.connection == Connection::Simulated || !still_there || cable_plugged_in {
-        let found = device::detect(&api, force_mock);
-        if found.connection() != current.connection {
-            nlog!("device: {:?} -> {:?}", current.connection, found.connection());
+fn refresh_device(state: State<AppState>) -> DeviceInfo {
+    state.device.lock().info()
+}
+
+/// How the mouse should be reached, from what's plugged in: the cable wins,
+/// because the mouse talks over it whenever it's plugged in.
+fn plugged_in(api: &HidApi) -> Connection {
+    let has = |pid| {
+        api.device_list().any(|d| {
+            d.vendor_id() == device::CORSAIR_VID && d.product_id() == pid && d.usage_page() == device::corsair::VENDOR_PAGE
+        })
+    };
+    if has(device::corsair::MOUSE_PID) {
+        Connection::Cable
+    } else if has(device::corsair::RECEIVER_PID) {
+        Connection::Receiver
+    } else {
+        Connection::Simulated
+    }
+}
+
+/// After a failed attempt to switch, wait this long before the next one.
+const SWITCH_RETRY: Duration = Duration::from_secs(3);
+
+/// Follows the cable and the receiver being plugged in and out, once a
+/// second. Runs in the backend, so it keeps going while the window is hidden.
+fn spawn_device_watcher(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut failed: Option<(Connection, Instant)> = None;
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+            let state = app.state::<AppState>();
+            if state.store.lock().settings.force_mock {
+                continue;
+            }
+            // Busy sending or changing the polling rate: next time.
+            let Some(mut dev) = state.device.try_lock() else { continue };
+            let current = dev.connection();
+            let wanted = {
+                let mut api = state.api.lock();
+                let _ = api.refresh_devices();
+                plugged_in(&api)
+            };
+            if wanted == current {
+                failed = None;
+                continue;
+            }
+            if failed.is_some_and(|(c, at)| c == wanted && at.elapsed() < SWITCH_RETRY) {
+                continue;
+            }
+            let found = device::detect(&state.api.lock(), false);
+            let now = found.connection();
+            if now != wanted {
+                if failed.is_none_or(|(c, _)| c != wanted) {
+                    nlog!("device: {wanted:?} plugged in but didn't answer; still {current:?}");
+                }
+                failed = Some((wanted, Instant::now()));
+                if now == current {
+                    continue;
+                }
+            }
+            nlog!("device: {current:?} -> {now:?}");
+            *dev = found;
+            let info = dev.info();
+            drop(dev);
+            let _ = app.emit("device-changed", &info);
+            if now != Connection::Simulated {
+                if current == Connection::Simulated {
+                    import_from_mouse(&app);
+                }
+                // Changes made over the cable go out now that the mouse is on
+                // the receiver; unchanged files aren't written again.
+                let profile = state.store.lock().active().clone();
+                apply_profile(&state, &profile);
+                let _ = app.emit("store-changed", ());
+            }
         }
-        *dev = found;
-    }
-    let info = dev.info();
-    drop(api);
-    drop(dev);
-    if current.connection == Connection::Simulated && info.connection != Connection::Simulated {
-        // A real mouse just appeared.
-        import_from_mouse(&app);
-        let profile = state.store.lock().active().clone();
-        apply_profile(&state, &profile);
-    }
-    info
+    });
 }
 
 /// How often Nightdeck asks the mouse which DPI stage it's on, to follow
@@ -636,11 +680,13 @@ fn hide_deck(app: &AppHandle) {
 fn register_shortcuts(app: &AppHandle, deck_shortcut: &str) -> Res<()> {
     let gs = app.global_shortcut();
     let _ = gs.unregister_all();
-    for b in remote_keys::REMOTE_BUTTONS {
-        if let Some(name) = remote_keys::shortcut_name(b) {
-            if let Err(e) = gs.register(name.as_str()) {
-                eprintln!("couldn't register {name}: {e}");
-            }
+    let names = remote_keys::REMOTE_BUTTONS
+        .into_iter()
+        .filter_map(remote_keys::shortcut_name)
+        .chain([remote_keys::STREAM_DECK_SHORTCUT.to_string()]);
+    for name in names {
+        if let Err(e) = gs.register(name.as_str()) {
+            nlog!("couldn't register {name}: {e}");
         }
     }
     if deck_shortcut.trim().is_empty() {
@@ -661,13 +707,28 @@ fn acts_on(mouse_button: bool, state: ShortcutState) -> bool {
     }
 }
 
-/// Which button's F13–F21 key this shortcut is, if any.
+/// Which button's F13–F21 key (or the Stream Deck button's F24) this
+/// shortcut is, if any.
 fn remote_button(shortcut: &Shortcut) -> Option<&'static str> {
-    remote_keys::REMOTE_BUTTONS.into_iter().find(|b| {
-        remote_keys::shortcut_name(b)
-            .and_then(|n| n.parse::<Shortcut>().ok())
-            .is_some_and(|s| &s == shortcut)
-    })
+    let is = |name: &str| name.parse::<Shortcut>().is_ok_and(|s| &s == shortcut);
+    if is(remote_keys::STREAM_DECK_SHORTCUT) {
+        return Some("streamDeck");
+    }
+    remote_keys::REMOTE_BUTTONS.into_iter().find(|b| remote_keys::shortcut_name(b).is_some_and(|n| is(&n)))
+}
+
+/// The Stream Deck button's F24 counts only on the cable; wirelessly the
+/// button's event already ran its binding. Checked off the UI thread,
+/// because the device may be busy sending.
+fn stream_deck_key(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if app.state::<AppState>().device.lock().connection() != Connection::Cable {
+            return;
+        }
+        let h = app.clone();
+        let _ = app.run_on_main_thread(move || run_binding(&h, "streamDeck"));
+    });
 }
 
 fn restart_trigger(app: &AppHandle, trigger: Option<ReportTrigger>) {
@@ -798,6 +859,7 @@ pub fn run() {
                     let button = remote_button(shortcut);
                     if acts_on(button.is_some(), event.state()) {
                         match button {
+                            Some("streamDeck") => stream_deck_key(app),
                             Some(button) => run_binding(app, button),
                             None => toggle_deck(app),
                         }
@@ -838,6 +900,7 @@ pub fn run() {
             game_profile::spawn(handle.clone(), auto_switch);
             polling::spawn_polling_watcher(handle.clone(), change_polling);
             spawn_dpi_stage_follower(handle.clone());
+            spawn_device_watcher(handle.clone());
             {
                 let h = handle.clone();
                 std::thread::spawn(move || {
@@ -982,6 +1045,15 @@ mod tests {
     fn deck_stays_on_a_second_monitor_left_of_the_first() {
         let left = (-2560, 0, 2560, 1440);
         assert_eq!(deck_origin((-2555, 700), DECK, left), (-2560, 515));
+    }
+
+    #[test]
+    fn f24_is_the_stream_deck_button_f19_the_profile_button() {
+        let f = |n: &str| remote_button(&n.parse::<Shortcut>().unwrap());
+        assert_eq!(f("F24"), Some("streamDeck"));
+        assert_eq!(f("F19"), Some("profile"));
+        assert_eq!(f("F22"), None);
+        assert_eq!(f("Ctrl+Alt+D"), None);
     }
 
     #[test]

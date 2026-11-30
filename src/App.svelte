@@ -64,7 +64,7 @@
         {:else if app.save.kind === "saving"}
           Saving…
         {:else if app.save.kind === "saved"}
-          {app.save.pending ? "Saved in Nightdeck" : device?.connection === "simulated" ? "Saved" : "Saved to the mouse"}
+          {app.save.pending ? (device?.connection === "cable" ? "Saved in Nightdeck, sent when it's wireless" : "Saved in Nightdeck") : device?.connection === "simulated" ? "Saved" : "Saved to the mouse"}
         {:else if app.save.kind === "error"}
           <span class="err" title={app.save.message}>{app.save.message}</span>
         {/if}

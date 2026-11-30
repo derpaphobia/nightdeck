@@ -1,14 +1,17 @@
 //! Debug tool: prints the active onboard profile's files as hex. Read-only.
-//! cargo run --example dump_files   (sets host mode while reading, then back)
+//! cargo run --example dump_files [--wired]   (sets host mode while reading, then back)
+//! With --wired it reads the mouse on its cable (1b1c:2b1c, target 0).
 
 use std::time::{Duration, Instant};
 
 fn main() {
+    let wired = std::env::args().any(|a| a == "--wired");
+    let (pid, t) = if wired { (0x2b1c, 0u8) } else { (0x2b1b, 1u8) };
     let api = hidapi::HidApi::new().expect("hidapi");
     let info = api
         .device_list()
-        .find(|d| d.vendor_id() == 0x1b1c && d.product_id() == 0x2b1b && d.usage_page() == 0xff42 && d.usage() == 1)
-        .expect("receiver not found");
+        .find(|d| d.vendor_id() == 0x1b1c && d.product_id() == pid && d.usage_page() == 0xff42 && d.usage() == 1)
+        .expect("device not found");
     let dev = info.open_device(&api).expect("open");
     let mut session = [0u8; 2];
 
@@ -59,27 +62,27 @@ fn main() {
     let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<Vec<_>>().join(" ");
     let read = |res: u16, session: &mut [u8; 2]| -> Vec<u8> {
         let [lo, hi] = res.to_le_bytes();
-        let open = send(1, 0x0d, &[0, lo, hi], session);
+        let open = send(t, 0x0d, &[0, lo, hi], session);
         if open[4] != 0 {
             println!("  open {res:04x} -> status {:02x}", open[4]);
             return vec![];
         }
-        let size = send(1, 0x09, &[0], session);
+        let size = send(t, 0x09, &[0], session);
         let len = u16::from_le_bytes([size[7], size[8]]) as usize;
         let mut data = vec![];
         while data.len() < len {
-            let c = send(1, 0x08, &[0], session);
+            let c = send(t, 0x08, &[0], session);
             let take = (len - data.len()).min(59);
             data.extend_from_slice(&c[5..5 + take]);
         }
-        send(1, 0x05, &[1, 0], session);
+        send(t, 0x05, &[1, 0], session);
         data
     };
 
-    send(1, 0x1b, &[1, 0x11, 0x22, 0x33, 0x44], &mut session);
-    let m = send(1, 0x01, &[0x03, 0, 2, 0, 0, 0], &mut session);
+    send(t, 0x1b, &[1, 0x11, 0x22, 0x33, 0x44], &mut session);
+    let m = send(t, 0x01, &[0x03, 0, 2, 0, 0, 0], &mut session);
     println!("host mode reply status {:02x}", m[4]);
-    let slot = send(1, 0x02, &[0x6e], &mut session);
+    let slot = send(t, 0x02, &[0x6e], &mut session);
     println!("prop 6e reply: {}", hex(&slot[..9]));
     let list = read(0x6eee, &mut session);
     println!("6eee: {}", hex(&list));
@@ -102,7 +105,7 @@ fn main() {
         }
         i += 4 + 2 * count;
     }
-    send(1, 0x01, &[0x03, 0, 1, 0, 0, 0], &mut session);
+    send(t, 0x01, &[0x03, 0, 1, 0, 0, 0], &mut session);
     println!("back to onboard mode");
 }
 
