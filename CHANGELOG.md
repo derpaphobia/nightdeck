@@ -7,6 +7,8 @@ What changed in each version of Nightdeck, newest first. Each version's section 
 - **Firmware:** Settings shows the mouse's firmware version. If it's a version Nightdeck hasn't been tested with, a notice says so, and Nightdeck backs up the mouse's settings again when the firmware changes.
 - **Fixed:** buttons bound to DPI up and DPI down did the opposite. They're corrected the next time Nightdeck sends the profile to the mouse.
 - When the update check can't reach GitHub, the message says so plainly.
+- The Lighting view's "Off on battery" switch is hidden for now: it was never sent to the mouse. It comes back once it works.
+- The README is rewritten for people installing Nightdeck, and the project has a changelog.
 
 ## 0.2.5
 
