@@ -44,6 +44,8 @@ const GET: u8 = 0x02;
 // Properties
 const P_MODE: u8 = 0x03;
 const P_BRIGHTNESS: u8 = 0x02;
+/// Web Hub's "Power saving": lights off on battery, 0/1 (capture 22).
+const P_POWER_SAVING: u8 = 0x0b;
 const P_LIFT_OFF: u8 = 0x06;
 const P_ANGLE_SNAP: u8 = 0x07;
 const P_BATTERY: u8 = 0x0f;
@@ -255,6 +257,7 @@ impl Nightsword {
         !has_effect
             || self.last_light.as_ref() != Some(&light_file(l))
             || self.last_props.get(&P_BRIGHTNESS) != Some(&brightness_value(l))
+            || self.last_props.get(&P_POWER_SAVING) != Some(&(l.off_on_battery as u32))
     }
 
     fn buttons_differ(&self, b: &BTreeMap<String, Binding>) -> bool {
@@ -384,6 +387,7 @@ impl Nightsword {
             }
         }
         self.set_if_changed(P_BRIGHTNESS, brightness_value(l))?;
+        self.set_if_changed(P_POWER_SAVING, l.off_on_battery as u32)?;
         Ok(())
     }
 
@@ -429,6 +433,9 @@ impl Nightsword {
         }
         if let Ok(b) = self.get(MOUSE, P_BRIGHTNESS) {
             p.lighting.brightness = (b / 10).min(100) as u8;
+        }
+        if let Ok(v) = self.get(MOUSE, P_POWER_SAVING) {
+            p.lighting.off_on_battery = v != 0;
         }
         // Remember what's on the mouse so the first save doesn't rewrite it.
         self.last_dpi = Some(dpi);
@@ -831,6 +838,19 @@ mod tests {
         let info = mouse(&state).info();
         assert_eq!(info.firmware.as_deref(), Some("9.0.1"));
         assert!(!info.firmware_tested);
+    }
+
+    #[test]
+    fn power_saving_is_prop_0b() {
+        // Capture 22 at 119.32 s: Web Hub turned Power saving on with 01 0b 00 01.
+        let state = fake::capture_16();
+        let mut m = mouse(&state);
+        let l = Lighting { off_on_battery: true, ..Lighting::default() };
+        m.apply_lighting(&l).unwrap();
+        assert!(state.lock().unwrap().sets.contains(&(1, 0x0b, 1)));
+        let mut p = Profile::new("a".into(), "A".into());
+        assert!(m.import(&mut p));
+        assert!(p.lighting.off_on_battery);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 <script lang="ts">
   import Segmented from "../components/Segmented.svelte";
   import { app } from "../lib/state.svelte";
-  import type { Effect } from "../lib/types";
+  import type { ColorMode, Direction, Effect } from "../lib/types";
 
   const light = $derived(app.profile!.lighting);
 
@@ -18,11 +18,31 @@
 
   const PRESETS = ["#3fa7ff", "#5ce1e6", "#59e08a", "#ffc23d", "#ff8a3d", "#ff5b4f", "#ff5bc8", "#9b7bff", "#ffffff"];
 
-  const needsColor = $derived(light.effect === "static" || light.effect === "watercolor");
-  // Speed isn't decoded yet; the mouse uses Web Hub's default speed for now.
-  const needsSpeed = false;
-  // "Off on battery" isn't sent to the mouse yet (#19).
-  const batterySetting = false;
+  // What each effect lets you set, as in Web Hub (capture 21).
+  const hasModes = $derived(light.effect === "colorShift" || light.effect === "colorPulse");
+  const twoColors = $derived(hasModes && light.colorMode === "alternating");
+  const needsColor = $derived(light.effect === "static" || light.effect === "watercolor" || twoColors);
+  const needsSpeed = $derived(!["static", "off"].includes(light.effect));
+
+  // The mouse has three speeds; the profile keeps 0–100.
+  type Speed = "slow" | "medium" | "fast";
+  const SPEEDS: { value: Speed; label: string; at: number }[] = [
+    { value: "slow", label: "Slow", at: 20 },
+    { value: "medium", label: "Medium", at: 50 },
+    { value: "fast", label: "Fast", at: 85 },
+  ];
+  const speed = $derived<Speed>(light.speed < 34 ? "slow" : light.speed < 67 ? "medium" : "fast");
+
+  const MODES: { value: ColorMode; label: string }[] = [
+    { value: "random", label: "Random" },
+    { value: "alternating", label: "Alternating" },
+  ];
+  const DIRECTIONS: { value: Direction; label: string }[] = [
+    { value: "left", label: "Left" },
+    { value: "right", label: "Right" },
+    { value: "up", label: "Up" },
+    { value: "down", label: "Down" },
+  ];
 </script>
 
 <section>
@@ -44,19 +64,19 @@
     />
   </div>
 
-  {#if needsColor}
+  {#snippet colorRow(label: string, value: string, set: (c: string) => void)}
     <div class="field">
-      <span class="label">Colour</span>
+      <span class="label">{label}</span>
       <div class="row">
         {#each PRESETS as c}
           <button
             type="button"
             class="chip"
             style:--c={c}
-            aria-label="Use {c}"
-            aria-pressed={light.color.toLowerCase() === c}
+            aria-label="{label}: use {c}"
+            aria-pressed={value.toLowerCase() === c}
             onclick={() => {
-              light.color = c;
+              set(c);
               app.touch();
             }}
           ></button>
@@ -64,19 +84,70 @@
         <label class="custom">
           <input
             type="color"
-            value={light.color}
+            aria-label="{label}: pick any colour"
+            {value}
             oninput={(e) => {
-              light.color = e.currentTarget.value;
+              set(e.currentTarget.value);
               app.touch();
             }}
           />
-          <span>{light.color.toUpperCase()}</span>
+          <span>{value.toUpperCase()}</span>
         </label>
       </div>
     </div>
+  {/snippet}
+
+  {#if hasModes}
+    <div class="field">
+      <span class="label">Colours</span>
+      <Segmented
+        label="Colours"
+        options={MODES}
+        value={light.colorMode}
+        onchange={(v) => {
+          light.colorMode = v;
+          app.touch();
+        }}
+      />
+    </div>
   {/if}
 
+  {#if needsColor}
+    {@render colorRow(twoColors ? "Colour 1" : "Colour", light.color, (c) => (light.color = c))}
+  {/if}
+  {#if twoColors}
+    {@render colorRow("Colour 2", light.color2, (c) => (light.color2 = c))}
+  {/if}
 
+  {#if needsSpeed}
+    <div class="field">
+      <span class="label">Speed</span>
+      <Segmented
+        label="Speed"
+        options={SPEEDS}
+        value={speed}
+        onchange={(v) => {
+          light.speed = SPEEDS.find((s) => s.value === v)!.at;
+          app.touch();
+        }}
+      />
+    </div>
+  {/if}
+
+  {#if light.effect === "horizon"}
+    <div class="field">
+      <span class="label">Direction</span>
+      <Segmented
+        label="Direction"
+        options={DIRECTIONS}
+        value={light.direction}
+        onchange={(v) => {
+          light.direction = v;
+          app.touch();
+        }}
+      />
+    </div>
+  {/if}
 
   {#if light.effect !== "off"}
     <div class="field">
@@ -100,31 +171,11 @@
     </div>
   {/if}
 
-  {#if needsSpeed}
-    <div class="field">
-      <label for="speed">Speed</label>
-      <div class="row">
-        <input
-          id="speed"
-          type="range"
-          min="0"
-          max="100"
-          value={light.speed}
-          style:--fill="{light.speed}%"
-          style="width: 280px"
-          oninput={(e) => {
-            light.speed = Number(e.currentTarget.value);
-            app.touch();
-          }}
-        />
-        <span class="val">{light.speed < 34 ? "Slow" : light.speed < 67 ? "Medium" : "Fast"}</span>
-      </div>
-    </div>
-  {/if}
-
-  {#if batterySetting}
   <div class="field">
-    <label for="batt">Off on battery<span class="sub">Lighting roughly halves battery life</span></label>
+    <label for="batt"
+      >Lights off on battery<span class="sub">Web Hub calls this Power saving. Lighting roughly halves battery life</span
+      ></label
+    >
     <input
       id="batt"
       type="checkbox"
@@ -136,7 +187,6 @@
       }}
     />
   </div>
-  {/if}
 </section>
 
 <style>

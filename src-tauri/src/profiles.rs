@@ -73,6 +73,26 @@ pub enum Effect {
     Off,
 }
 
+/// Colour shift and colour pulse: the mouse's own colours, or two of yours.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ColorMode {
+    #[default]
+    Random,
+    Alternating,
+}
+
+/// Which way Horizon runs.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Direction {
+    Up,
+    Down,
+    Left,
+    #[default]
+    Right,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Lighting {
@@ -83,8 +103,14 @@ pub struct Lighting {
     pub brightness: u8,
     /// 0–100
     pub speed: u8,
-    /// Turn lighting off when running on battery.
+    /// Turn lighting off when running on battery (Web Hub's "Power saving").
     pub off_on_battery: bool,
+    /// Colour shift and colour pulse: random colours, or `color` and `color2`.
+    #[serde(default)]
+    pub color_mode: ColorMode,
+    /// Horizon only.
+    #[serde(default)]
+    pub direction: Direction,
 }
 
 impl Default for Lighting {
@@ -96,6 +122,8 @@ impl Default for Lighting {
             brightness: 70,
             speed: 50,
             off_on_battery: false,
+            color_mode: ColorMode::Random,
+            direction: Direction::Right,
         }
     }
 }

@@ -40,13 +40,22 @@ export interface Performance {
 
 export type Effect = "static" | "rainbow" | "colorShift" | "colorPulse" | "watercolor" | "horizon" | "off";
 
+export type ColorMode = "random" | "alternating";
+export type Direction = "up" | "down" | "left" | "right";
+
 export interface Lighting {
   effect: Effect;
   color: string;
   color2: string;
   brightness: number;
+  /** 0–100; the mouse has slow, medium and fast. */
   speed: number;
+  /** Web Hub's "Power saving". */
   offOnBattery: boolean;
+  /** Colour shift and colour pulse. */
+  colorMode: ColorMode;
+  /** Horizon. */
+  direction: Direction;
 }
 
 export type Binding =

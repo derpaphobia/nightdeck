@@ -1,7 +1,7 @@
 //! Pure encoders and decoders for the files on the mouse. No USB here, so
 //! everything is tested against bytes from the Web Hub captures.
 
-use crate::profiles::{DpiStage, Effect, Lighting, Performance, POLLING_RATES};
+use crate::profiles::{ColorMode, Direction, DpiStage, Effect, Lighting, Performance, POLLING_RATES};
 
 pub fn hex_to_bgr(hex: &str) -> [u8; 3] {
     let h = hex.trim_start_matches('#');
@@ -76,6 +76,8 @@ pub fn read_dpi(file: &[u8], p: &mut Performance) {
     p.dpi_stages = stages;
 }
 
+/// The effect file (PROTOCOL.md, `6d6e`; capture 21):
+/// `[effect u16] [colour mode] [speed] [direction] 00 [count] [count × ff B G R] [zones]`.
 pub fn read_light(file: &[u8], l: &mut Lighting) {
     if file.len() < 2 {
         return;
@@ -90,22 +92,92 @@ pub fn read_light(file: &[u8], l: &mut Lighting) {
         _ => return, // an effect Nightdeck doesn't know; leave the profile alone
     };
     l.effect = effect;
-    if matches!(effect, Effect::Static | Effect::Watercolor) && file.len() >= 11 && file[6] == 1 {
-        l.color = bgr_to_hex(file[8], file[9], file[10]);
+    let colors: Vec<String> = match file.get(6) {
+        Some(&n) => (0..n as usize)
+            .filter_map(|i| file.get(7 + 4 * i..11 + 4 * i).map(|c| bgr_to_hex(c[1], c[2], c[3])))
+            .collect(),
+        None => Vec::new(),
+    };
+    match effect {
+        Effect::Static | Effect::Watercolor => {
+            if let Some(c) = colors.first() {
+                l.color = c.clone();
+            }
+        }
+        Effect::ColorShift | Effect::ColorPulse => {
+            l.color_mode = if file.get(2) == Some(&1) { ColorMode::Alternating } else { ColorMode::Random };
+            // Web Hub's colour 2 comes first.
+            if let [second, first] = colors.as_slice() {
+                l.color = first.clone();
+                l.color2 = second.clone();
+            }
+        }
+        _ => {}
+    }
+    if effect != Effect::Static {
+        if let Some(&s) = file.get(3) {
+            l.speed = match s {
+                ..=3 => 20,
+                4 => 50,
+                _ => 85,
+            };
+        }
+    }
+    if effect == Effect::Horizon {
+        if let Some(d) = file.get(4).and_then(|&d| direction(d)) {
+            l.direction = d;
+        }
     }
 }
 
 const ZONES: [u8; 4] = [0x03, 0x00, 0x01, 0x02];
 
+/// Slow, medium, fast are 03, 04, 05.
+fn speed_value(speed: u8) -> u8 {
+    match speed {
+        0..=33 => 0x03,
+        34..=66 => 0x04,
+        _ => 0x05,
+    }
+}
+
+/// Up 02, right 04 (Web Hub's default), left 05 (capture 21). Down is 03 by
+/// elimination: the capture ended before that click.
+fn direction_value(d: Direction) -> u8 {
+    match d {
+        Direction::Up => 0x02,
+        Direction::Down => 0x03,
+        Direction::Right => 0x04,
+        Direction::Left => 0x05,
+    }
+}
+
+fn direction(v: u8) -> Option<Direction> {
+    [Direction::Up, Direction::Down, Direction::Right, Direction::Left].into_iter().find(|d| direction_value(*d) == v)
+}
+
+fn color(hex: &str) -> [u8; 4] {
+    let [b, g, r] = hex_to_bgr(hex);
+    [0xff, b, g, r]
+}
+
 pub fn light_file(l: &Lighting) -> Vec<u8> {
-    let [b, g, r] = hex_to_bgr(&l.color);
+    let speed = speed_value(l.speed);
     let mut f = match l.effect {
-        Effect::Static | Effect::Off => vec![0x7e, 0x20, 0x01, 0x00, 0x00, 0x00, 0x01, 0xff, b, g, r],
-        Effect::Rainbow => vec![0x02, 0xa4, 0x02, 0x03, 0x00, 0x00, 0x00],
-        Effect::ColorShift => vec![0xfa, 0xa5, 0x02, 0x03, 0x00, 0x00, 0x00],
-        Effect::ColorPulse => vec![0x4f, 0xad, 0x02, 0x03, 0x00, 0x00, 0x00],
-        Effect::Watercolor => vec![0x22, 0x00, 0x03, 0x03, 0x00, 0x00, 0x01, 0xff, b, g, r],
-        Effect::Horizon => vec![0x65, 0x00, 0x02, 0x04, 0x04, 0x00, 0x00],
+        Effect::Static | Effect::Off => [&[0x7e, 0x20, 0x01, 0x00, 0x00, 0x00, 0x01][..], &color(&l.color)].concat(),
+        Effect::Rainbow => vec![0x02, 0xa4, 0x02, speed, 0x00, 0x00, 0x00],
+        Effect::ColorShift | Effect::ColorPulse => {
+            let id: [u8; 2] = if l.effect == Effect::ColorShift { [0xfa, 0xa5] } else { [0x4f, 0xad] };
+            match l.color_mode {
+                ColorMode::Random => vec![id[0], id[1], 0x02, speed, 0x00, 0x00, 0x00],
+                // Web Hub's colour 2 first (capture 22).
+                ColorMode::Alternating => {
+                    [&[id[0], id[1], 0x01, speed, 0x00, 0x00, 0x02][..], &color(&l.color2), &color(&l.color)].concat()
+                }
+            }
+        }
+        Effect::Watercolor => [&[0x22, 0x00, 0x03, speed, 0x00, 0x00, 0x01][..], &color(&l.color)].concat(),
+        Effect::Horizon => vec![0x65, 0x00, 0x02, speed, direction_value(l.direction), 0x00, 0x00],
     };
     f.extend_from_slice(&ZONES);
     f
@@ -374,6 +446,64 @@ mod tests {
         // Capture 08/10: static red (Web Hub's picker gives 0xfc).
         let l = Lighting { effect: Effect::Static, color: "#fc0000".into(), ..Lighting::default() };
         assert_eq!(light_file(&l), hex("7e 20 01 00 00 00 01 ff 00 00 fc 03 00 01 02"));
+    }
+
+    fn light(effect: Effect) -> Lighting {
+        Lighting { effect, ..Lighting::default() }
+    }
+
+    #[test]
+    fn colour_pulse_speeds_match_web_hub() {
+        // Capture 21 at 56, 70 and 82 s: slow, medium, fast, random colours.
+        for (speed, byte) in [(10, "03"), (50, "04"), (90, "05")] {
+            let l = Lighting { speed, ..light(Effect::ColorPulse) };
+            assert_eq!(light_file(&l), hex(&format!("4f ad 02 {byte} 00 00 00 03 00 01 02")));
+        }
+    }
+
+    #[test]
+    fn alternating_colours_match_web_hub() {
+        // Capture 21 at 93.85 s: colour pulse, alternating, fast. Web Hub's
+        // colour 2 (#3c4bff) comes before colour 1 (#ff2600).
+        let l = Lighting {
+            color_mode: ColorMode::Alternating,
+            color: "#ff2600".into(),
+            color2: "#3c4bff".into(),
+            speed: 90,
+            ..light(Effect::ColorPulse)
+        };
+        let file = hex("4f ad 01 05 00 00 02 ff ff 4b 3c ff 00 26 ff 03 00 01 02");
+        assert_eq!(light_file(&l), file);
+        let mut back = Lighting::default();
+        read_light(&file, &mut back);
+        assert_eq!(back.color_mode, ColorMode::Alternating);
+        assert_eq!((back.color.as_str(), back.color2.as_str()), ("#ff2600", "#3c4bff"));
+        assert_eq!(back.speed, 85);
+    }
+
+    #[test]
+    fn colour_shift_alternating_matches_web_hub() {
+        // Capture 21 at 119.02 s.
+        let l = Lighting {
+            color_mode: ColorMode::Alternating,
+            color: "#ff2600".into(),
+            color2: "#3c4bff".into(),
+            speed: 10,
+            ..light(Effect::ColorShift)
+        };
+        assert_eq!(light_file(&l), hex("fa a5 01 03 00 00 02 ff ff 4b 3c ff 00 26 ff 03 00 01 02"));
+    }
+
+    #[test]
+    fn horizon_directions_match_web_hub() {
+        // Capture 21 at 137.79 (right), 139.05 (left), 149.09 (up); medium speed.
+        for (d, byte) in [(Direction::Right, "04"), (Direction::Left, "05"), (Direction::Up, "02")] {
+            let l = Lighting { direction: d, ..light(Effect::Horizon) };
+            assert_eq!(light_file(&l), hex(&format!("65 00 02 04 {byte} 00 00 03 00 01 02")));
+            let mut back = Lighting::default();
+            read_light(&light_file(&l), &mut back);
+            assert_eq!(back.direction, d);
+        }
     }
 
     // Profile header 0x6d69 read in capture 16 (frame 3437).
