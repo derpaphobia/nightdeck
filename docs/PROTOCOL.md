@@ -8,6 +8,7 @@ Decoded from Corsair Web Hub USB captures on 2026-11-20 and 2026-11-22 (capture 
 |---|---|---|
 | SLIPSTREAM v2 receiver | `1b1c:2b1b` | What the PC sees in wireless mode |
 | Nightsword v2 (wireless, behind receiver) | `1b1c:2b1c` | Reported by property `0x12` on target 1 |
+| Nightsword v2 on its USB-C cable | `1b1c:2b1c` | Its own USB device, same interface layout as the receiver (probe, 2026-11-30) |
 
 Receiver interfaces:
 
@@ -17,6 +18,17 @@ Receiver interfaces:
 | 1 | `0xFF42` / `0x01` | `0x82` IN, `0x01` OUT | Commands and replies, 64-byte reports, no report ID |
 | 2 | `0xFF42` / `0x02` | `0x83` IN | Events (property changes, Stream Deck button) |
 | 3 | keyboard, report IDs 1–3 | `0x84` IN | Keystrokes the mouse sends for remapped buttons |
+
+### Wired (USB-C cable)
+
+Read-only probe on 2026-11-30 (no capture yet), mouse on the cable with the receiver also plugged in:
+
+- Interface 1 is `0xFF42` / `0x01` (commands), interface 2 is `0xFF42` / `0x02` (events), same as the receiver.
+- The mouse answers as **target `00`** with the usual handshake (`00 01 00 1b 01 [nonce]`, session id in byte 9). Target `01` is refused with status `06`.
+- Target 0 then has the mouse's properties: `11` = `1b1c`, `12` = `2b1c`, `03` mode = 1 (onboard), `0f` battery = 1000 (100 %), `10` battery state = **3** (on the cable, full), `4f` DPI stage, `6e` active onboard profile.
+- `01` on target 0 read **4 (1000 Hz)** over the cable while the receiver was set to 8000 Hz: the cable has its own polling rate. **Unverified:** what setting it does (flash write? USB reset?) and which rates the cable allows. Nightdeck doesn't change it yet.
+- Files are the same as wirelessly: reads return status `03` unless the mouse is in host mode (`01 03 00 02`); in host mode `6eee` read `60 6d 00 00 69 6d 00 00`.
+- Nightdeck's `Link::wired` sends both the receiver's and the mouse's commands to target 0, and doesn't put target 0 in host mode at the handshake (only around file changes).
 
 ## Packet format
 
@@ -145,3 +157,5 @@ The Stream Deck button does two things when pressed:
 
 1. Sends `01 00 00 02 00 04` on interface 2 (and `01 00 00 02 00 00` on release). The report carries every button's state as bits: left click is `01` in byte 4, the profile button `80` in byte 4, the Stream Deck button `04` in byte 5. Any button letting go sends the all-clear report, so Nightdeck opens the deck only when the Stream Deck bit goes from set to clear.
 2. Types **Ctrl + Alt + F12** on the keyboard interface (its onboard action, file `6d68`/`6d6d`, entry flag `61`). That's what Elgato's software listens for. In games it toggles things (in League it locked the keyboard and edge scrolling until pressed again), so Nightdeck rewrites it to type plain **F24** (`01 73`, flag `41`), which nothing listens for. Whether the event in step 1 survives that is to be confirmed on the mouse.
+
+Since 0.2.1 the Stream Deck button (id 10) is written like any other button when its binding can live on the mouse: a single key, a mouse button, DPI up/down/cycle, sniper or off. The mouse then holds the key (or the sniper DPI) for as long as the button is held. Nightdeck's own actions, key combinations with Ctrl, Shift or Alt (the profile's one combination slot goes to the other buttons) and keys the mouse can't type keep F24, and Nightdeck runs them from the event in step 1 when the button is let go.

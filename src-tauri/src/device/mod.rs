@@ -18,7 +18,6 @@ pub const CORSAIR_VID: u16 = 0x1b1c;
 pub enum Connection {
     Simulated,
     Receiver,
-    #[allow(dead_code)] // wired mode isn't decoded yet
     Cable,
     #[allow(dead_code)] // wired up once the Bluetooth PID is known
     Bluetooth,

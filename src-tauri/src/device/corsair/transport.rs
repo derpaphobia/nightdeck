@@ -5,6 +5,10 @@
 //! in the handshake reply. A reply with status 03 means that session is
 //! gone; Web Hub then handshakes that target again and repeats the command
 //! (capture 16), and so does `Link`.
+//!
+//! Over the cable there's no receiver: the mouse answers as target 0 itself
+//! and refuses target 1 (status 06). `Link::wired` sends both to target 0,
+//! so the rest of the code doesn't need to know how the mouse is connected.
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -50,11 +54,21 @@ impl Transport for hidapi::HidDevice {
 pub struct Link<T: Transport> {
     t: T,
     sessions: [Option<u8>; 2],
+    wired: bool,
 }
 
 impl<T: Transport> Link<T> {
     pub fn new(t: T) -> Self {
-        Self { t, sessions: [None, None] }
+        Self { t, sessions: [None, None], wired: false }
+    }
+
+    /// The mouse on its cable: receiver and mouse commands both go to it.
+    pub fn wired(t: T) -> Self {
+        Self { wired: true, ..Self::new(t) }
+    }
+
+    pub fn is_wired(&self) -> bool {
+        self.wired
     }
 
     /// Forget both sessions, e.g. after the receiver reset itself.
@@ -70,12 +84,14 @@ impl<T: Transport> Link<T> {
     /// Sends a command inside the target's session, opening or reopening the
     /// session when needed.
     pub fn call(&mut self, target: u8, cmd: u8, args: &[u8]) -> Result<[u8; 64], Proto> {
+        let target = if self.wired { RECEIVER } else { target };
         let session = match self.sessions[target as usize] {
             Some(s) => s,
             None => self.handshake(target)?,
         };
         match self.send(target, session, cmd, args) {
             Err(Proto::Status { status: NO_SESSION, .. }) => {
+                crate::log::nlog!("session {target} gone, opening a new one");
                 let session = self.handshake(target)?;
                 self.send(target, session, cmd, args)
             }
@@ -88,7 +104,11 @@ impl<T: Transport> Link<T> {
     fn handshake(&mut self, target: u8) -> Result<u8, Proto> {
         self.sessions[target as usize] = None;
         let host_mode = [P_MODE, 0x00, MODE_HOST];
-        if target == RECEIVER {
+        // The receiver goes into host mode with every session. Over the
+        // cable target 0 is the mouse, which only goes into host mode
+        // around file changes (`with_host_mode`), as it does wirelessly.
+        let receiver = target == RECEIVER && !self.wired;
+        if receiver {
             // Refused with status 03 when there's no session yet; that's fine.
             let _ = self.send(RECEIVER, 0x00, SET, &host_mode);
         }
@@ -96,7 +116,7 @@ impl<T: Transport> Link<T> {
         let reply = self.send(target, 0x00, SESSION, &[0x01, n[0], n[1], n[2], n[3]])?;
         let session = reply[9];
         self.sessions[target as usize] = Some(session);
-        if target == RECEIVER {
+        if receiver {
             self.send(RECEIVER, session, SET, &host_mode)?;
         }
         Ok(session)
@@ -262,6 +282,25 @@ mod tests {
         assert!(sent[1].starts_with("00 01 00 1b 01"));
         assert_eq!(sent[2], "00 01 01 01 03 00 02");
         assert_eq!(sent[3], "00 01 01 02 01");
+    }
+
+    #[test]
+    fn wired_mouse_commands_go_to_target_0_in_one_session() {
+        // Replies from the mouse on its cable (probe, 2026-11-30).
+        let t = Scripted::queue(vec![
+            Some("00 00 00 1b 00 11 22 33 44 01"),
+            Some("00 00 01 02 00 1c 2b"),
+            Some("00 00 01 02 00 04"),
+        ]);
+        let mut link = Link::wired(t);
+        let pid = link.call(MOUSE, 0x02, &[0x12]).unwrap();
+        assert_eq!(&pid[5..7], &[0x1c, 0x2b]);
+        link.call(RECEIVER, 0x02, &[0x01]).unwrap();
+        let sent = link.transport().sent();
+        // No host mode with the handshake, and one session for both.
+        assert!(sent[0].starts_with("00 01 00 1b 01"));
+        assert_eq!(sent[1], "00 01 01 02 12");
+        assert_eq!(sent[2], "00 01 01 02 01");
     }
 }
 

@@ -3,6 +3,7 @@ mod deck_focus;
 mod device;
 mod foreground;
 mod game_profile;
+mod log;
 mod polling;
 mod profiles;
 mod remote_keys;
@@ -25,6 +26,8 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use actions::{Action, Followup};
 use device::{lab, Backend, Connection, DeviceInfo, SendStatus};
+use log::nlog;
+use polling::Outcome;
 use profiles::{normalize_app, Binding, Profile, ReportTrigger, Settings, Store};
 
 struct AppState {
@@ -65,6 +68,11 @@ fn apply_profile(state: &AppState, p: &Profile) -> ApplyReport {
         || state.device.lock().apply_profile(p),
         || reopen_device(state),
     );
+    for (what, r) in [("performance", &performance), ("lighting", &lighting), ("buttons", &buttons)] {
+        if let Err(e) = r {
+            nlog!("apply {}: {what} failed: {e}", p.name);
+        }
+    }
     ApplyReport { performance: performance.into(), lighting: lighting.into(), buttons: buttons.into() }
 }
 
@@ -89,6 +97,7 @@ fn reopen_device(state: &AppState) {
     let _ = api.refresh_devices();
     // A simulated mouse never fails over USB, so this is always the real one.
     *dev = device::detect(&api, false);
+    nlog!("reopened the device: {:?}", dev.connection());
 }
 
 /// The first time a real mouse shows up, copy its current settings (from
@@ -228,6 +237,7 @@ fn activate(app: &AppHandle, id: &str) -> Res<ApplyReport> {
     store.active_profile = id.to_string();
     save(&state, &store)?;
     drop(store);
+    nlog!("profile: {}", profile.name);
     // Show the switch at once; sending to the mouse takes about a second.
     let _ = app.emit("profile-changed", id);
     Ok(apply_profile(&state, &profile))
@@ -341,8 +351,18 @@ fn refresh_device(app: AppHandle, state: State<AppState>) -> DeviceInfo {
         || api
             .device_list()
             .any(|d| d.vendor_id() == current.vid && d.product_id() == current.pid);
-    if current.connection == Connection::Simulated || !still_there {
+    // Plugging the cable in moves the mouse's commands to the cable.
+    let cable_plugged_in = current.connection == Connection::Receiver
+        && api.device_list().any(|d| {
+            d.vendor_id() == device::CORSAIR_VID
+                && d.product_id() == device::corsair::MOUSE_PID
+                && d.usage_page() == device::corsair::VENDOR_PAGE
+        });
+    if current.connection == Connection::Simulated || !still_there || cable_plugged_in {
         let found = device::detect(&api, force_mock);
+        if found.connection() != current.connection {
+            nlog!("device: {:?} -> {:?}", current.connection, found.connection());
+        }
         *dev = found;
     }
     let info = dev.info();
@@ -384,31 +404,49 @@ fn spawn_dpi_stage_follower(app: AppHandle) {
 
 // ---------- Polling rate ----------
 
-/// Sets the receiver's polling rate. The receiver resets itself afterwards,
-/// so this waits for it to go away and come back, then re-sends the active
-/// profile. Does nothing if the rate is already right.
-fn change_polling(app: &AppHandle, hz: u32) -> Res<()> {
+/// Gives the receiver the polling rate `hz` (for the profile `game`, or the
+/// normal rate). It resets the receiver, so it's only sent when the rate can
+/// be read and is different: a failed read never causes a reset (issue #1).
+/// Then it waits for the receiver to go away and come back, and re-sends the
+/// active profile.
+fn change_polling(app: &AppHandle, hz: u32, game: Option<&str>) -> Outcome {
     let force_mock = app.state::<AppState>().store.lock().settings.force_mock;
     let state = app.state::<AppState>();
     let mut dev = state.device.lock();
-    if dev.polling() == Some(hz) {
-        return Ok(());
+    if dev.connection() == Connection::Cable {
+        // Not captured over the cable yet. When the cable comes out, the
+        // receiver is a new device and gets the rate then.
+        return Outcome::Unchanged;
     }
-    match dev.set_polling(hz) {
-        Err(device::DeviceError::Hid(_)) => {
-            // A stale USB handle: open the receiver again and try once more.
-            drop(dev);
-            reopen_device(&state);
-            dev = state.device.lock();
-            if dev.polling() == Some(hz) {
-                return Ok(());
-            }
-            dev.set_polling(hz).map_err(err)?;
+    let mut now = dev.polling();
+    if now.is_none() && dev.connection() != Connection::Simulated {
+        // Maybe a stale USB handle: open the receiver again and read once more.
+        drop(dev);
+        reopen_device(&state);
+        dev = state.device.lock();
+        now = dev.polling();
+    }
+    match now {
+        Some(current) if current == hz => return Outcome::Unchanged,
+        Some(current) => nlog!("polling: receiver has {current} Hz"),
+        None => {
+            return Outcome::NotSent(
+                "Couldn't read the polling rate from the receiver, so it wasn't changed.".into(),
+            )
         }
-        r => r.map_err(err)?,
     }
-    if dev.connection() == Connection::Simulated {
-        return Ok(());
+    let real = dev.connection() != Connection::Simulated;
+    if real {
+        notify(app, &match game {
+            Some(name) => format!("Polling {hz} Hz for {name}. The mouse pauses for about 5 seconds."),
+            None => format!("Polling back to {hz} Hz. The mouse pauses for about 5 seconds."),
+        });
+    }
+    if let Err(e) = dev.set_polling(hz) {
+        return Outcome::Failed(format!("Couldn't change the polling rate: {e}."));
+    }
+    if !real {
+        return Outcome::Changed;
     }
     let _ = app.emit("device-reconnecting", ());
 
@@ -423,6 +461,7 @@ fn change_polling(app: &AppHandle, hz: u32) -> Res<()> {
     while receiver_present() && Instant::now() < gone {
         std::thread::sleep(Duration::from_millis(100));
     }
+    nlog!("polling: receiver {} USB", if receiver_present() { "never left" } else { "left" });
     let found = device::reconnect(
         || {
             let mut api = state.api.lock();
@@ -434,15 +473,23 @@ fn change_polling(app: &AppHandle, hz: u32) -> Res<()> {
     );
     let ok = found.is_some();
     *dev = found.unwrap_or_else(|| device::detect(&state.api.lock(), force_mock));
+    let after = dev.polling();
+    nlog!("polling: back: {ok}, now {:?} on {:?}", after, dev.connection());
     let info = dev.info();
     drop(dev);
     let _ = app.emit("device-changed", &info);
     if !ok {
-        return Err("The mouse didn't come back after changing the polling rate.".into());
+        return Outcome::Failed("The mouse didn't come back after changing the polling rate.".into());
     }
     let profile = state.store.lock().active().clone();
     apply_profile(&state, &profile);
-    Ok(())
+    Outcome::Changed
+}
+
+/// A Windows notification from Nightdeck.
+fn notify(app: &AppHandle, body: &str) {
+    use tauri_plugin_notification::NotificationExt;
+    let _ = app.notification().builder().title("Nightdeck").body(body).show();
 }
 
 // ---------- Commands: actions & deck ----------
@@ -682,10 +729,9 @@ fn auto_switch(app: &AppHandle, id: &str) {
 
 /// A Windows notification naming the profile a mouse button switched to.
 fn notify_profile(app: &AppHandle, id: &str) {
-    use tauri_plugin_notification::NotificationExt;
     let name = app.state::<AppState>().store.lock().profiles.iter().find(|p| p.id == id).map(|p| p.name.clone());
     if let Some(name) = name {
-        let _ = app.notification().builder().title("Nightdeck").body(format!("Switched to {name}")).show();
+        notify(app, &format!("Switched to {name}"));
     }
 }
 
@@ -707,9 +753,9 @@ fn run_binding(app: &AppHandle, button: &str) {
         Binding::Default if is_deck_button => return toggle_deck(app),
         Binding::NextProfile => return next_profile(app),
         Binding::Action { action } => action,
-        // Everything below runs on the mouse itself, except on the Stream
-        // Deck button, whose binding is never written to the mouse.
-        _ if !is_deck_button => return,
+        // Everything below runs on the mouse itself, except what the Stream
+        // Deck button can't put there (key combinations, keys it can't type).
+        _ if !is_deck_button || device::corsair::stream_deck_on_mouse(&binding) => return,
         Binding::Default | Binding::Disabled => return,
         Binding::Hotkey { keys } => Action::Hotkey { keys },
         Binding::Mouse { button } => {
@@ -761,6 +807,8 @@ pub fn run() {
         )
         .setup(|app| {
             let store_path = app.path().app_config_dir()?.join("nightdeck.json");
+            log::init(store_path.with_file_name("nightdeck.log"));
+            nlog!("Nightdeck {} started", app.package_info().version);
             let store = Store::load(&store_path);
             let api = HidApi::new()?;
             let settings = store.settings.clone();

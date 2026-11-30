@@ -61,10 +61,10 @@ fn wanted(button: &str, label: &str, b: &Binding) -> Result<Wanted, String> {
     if button == "left" {
         return Ok(Wanted::Skip);
     }
-    if button == "streamDeck" {
-        // Nightdeck opens the deck from the button's own event. Out of the
-        // box it also types Ctrl+Alt+F12, which toggles things in games, so
-        // it types a key nothing uses instead.
+    if button == "streamDeck" && !stream_deck_on_mouse(b) {
+        // Nightdeck runs this binding from the button's own event. Out of
+        // the box the button also types Ctrl+Alt+F12, which toggles things
+        // in games, so it types a key nothing uses instead.
         return Ok(Wanted::Action(OnboardAction::Keys { modifiers: vec![], key: STREAM_DECK_KEY }));
     }
     let factory = || match button {
@@ -106,6 +106,27 @@ fn wanted(button: &str, label: &str, b: &Binding) -> Result<Wanted, String> {
         Binding::DpiShift { .. } => Wanted::Action(OnboardAction::Dpi(3)),
         Binding::OpenDeck | Binding::NextProfile | Binding::Action { .. } => remote()?,
     })
+}
+
+/// Whether the Stream Deck button's binding is written to the mouse, which
+/// then holds keys and the sniper DPI for as long as the button is held.
+/// Nightdeck runs the rest from the button's event when it's let go:
+/// Nightdeck's own actions, and keys the mouse can't type. Key combinations
+/// with Ctrl, Shift or Alt stay with Nightdeck too, because the mouse holds
+/// only one per profile (see `refused_combos`) and the other buttons get it.
+pub fn stream_deck_on_mouse(b: &Binding) -> bool {
+    match b {
+        Binding::Default | Binding::OpenDeck | Binding::NextProfile | Binding::Action { .. } => false,
+        Binding::Hotkey { keys } => {
+            keys.len() == 1 && keys.iter().all(|k| hid_usage(k).is_some_and(|u| !(0xe0..=0xe7).contains(&u)))
+        }
+        Binding::Disabled
+        | Binding::Mouse { .. }
+        | Binding::DpiUp
+        | Binding::DpiDown
+        | Binding::DpiCycle
+        | Binding::DpiShift { .. } => true,
+    }
 }
 
 fn is_combo(a: &OnboardAction) -> bool {
@@ -442,6 +463,45 @@ mod tests {
         let s = state.lock().unwrap();
         assert_eq!(s.files[&0x6d6d], fake::hex("6e 07 01 00 00 00 00 00 01 73"));
         assert!(s.files[&0x6d70].ends_with(&fake::hex("0a 01 00 00 6d 6d 41 00")));
+    }
+
+    #[test]
+    fn stream_deck_button_key_goes_on_the_mouse_so_it_can_be_held() {
+        let state = fresh();
+        mouse(&state).apply_buttons(&binds(&[("streamDeck", hotkey(&["Q"]))])).unwrap();
+        let s = state.lock().unwrap();
+        assert_eq!(s.files[&0x6d6d], fake::hex("6e 07 01 00 00 00 00 00 01 14"));
+    }
+
+    #[test]
+    fn stream_deck_button_can_be_a_sniper_button() {
+        let state = fresh();
+        mouse(&state).apply_buttons(&binds(&[("streamDeck", Binding::DpiShift { dpi: 400 })])).unwrap();
+        let s = state.lock().unwrap();
+        assert_eq!(parse_action(&s.files[&0x6d6d]), Some(OnboardAction::Dpi(3)));
+    }
+
+    #[test]
+    fn stream_deck_button_back_to_the_deck_types_f24_again() {
+        let state = fresh();
+        mouse(&state).apply_buttons(&binds(&[("streamDeck", hotkey(&["Q"]))])).unwrap();
+        mouse(&state).apply_buttons(&binds(&[("streamDeck", Binding::OpenDeck)])).unwrap();
+        assert_eq!(state.lock().unwrap().files[&0x6d6d], fake::hex("6e 07 01 00 00 00 00 00 01 73"));
+    }
+
+    #[test]
+    fn stream_deck_button_combinations_stay_with_nightdeck() {
+        // The one combination slot belongs to the other buttons.
+        let state = fresh();
+        let b = binds(&[("streamDeck", hotkey(&["Ctrl", "Q"])), ("profile", hotkey(&["Ctrl", "B"]))]);
+        let problems = mouse(&state).apply_buttons(&b);
+        assert!(problems.is_ok());
+        let s = state.lock().unwrap();
+        assert_eq!(s.files[&0x6d6d], fake::hex("6e 07 01 00 00 00 00 00 01 73"));
+        assert!(!stream_deck_on_mouse(&hotkey(&["Ctrl", "Q"])));
+        assert!(!stream_deck_on_mouse(&hotkey(&["Å"])));
+        assert!(!stream_deck_on_mouse(&hotkey(&["Shift"])));
+        assert!(stream_deck_on_mouse(&hotkey(&["F"])));
     }
 
     #[test]

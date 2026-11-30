@@ -7,6 +7,7 @@
 //! written back, exactly like Corsair Web Hub does.
 
 mod buttons;
+pub use buttons::stream_deck_on_mouse;
 pub mod codec;
 #[cfg(test)]
 mod fake;
@@ -28,6 +29,9 @@ use files::ProfileTree;
 use transport::{Link, Proto, Transport, MOUSE, RECEIVER};
 
 pub const RECEIVER_PID: u16 = 0x2b1b;
+/// The mouse itself: on its cable, and what the receiver reports for it.
+pub const MOUSE_PID: u16 = 0x2b1c;
+const MOUSE_PID_U32: u32 = MOUSE_PID as u32;
 pub const VENDOR_PAGE: u16 = 0xff42;
 /// The interface that carries events, such as the Stream Deck button.
 pub const EVENT_USAGE: u16 = 0x02;
@@ -82,18 +86,39 @@ pub struct Nightsword {
     tree: Option<ProfileTree>,
 }
 impl Nightsword {
+    /// The mouse on its cable if it's plugged in (it then talks over the
+    /// cable, not the receiver), otherwise the receiver.
     pub fn find(api: &HidApi) -> Option<Self> {
-        let info = api.device_list().find(|d| {
-            d.vendor_id() == CORSAIR_VID
-                && d.product_id() == RECEIVER_PID
-                && d.usage_page() == VENDOR_PAGE
-                && (d.usage() == COMMAND_USAGE || d.interface_number() == 1)
-        })?;
-        let dev = info.open_device(api).ok()?;
+        Self::find_wired(api).or_else(|| Self::find_receiver(api))
+    }
+
+    fn command_interface(api: &HidApi, pid: u16) -> Option<hidapi::HidDevice> {
+        api.device_list()
+            .find(|d| {
+                d.vendor_id() == CORSAIR_VID
+                    && d.product_id() == pid
+                    && d.usage_page() == VENDOR_PAGE
+                    && (d.usage() == COMMAND_USAGE || d.interface_number() == 1)
+            })?
+            .open_device(api)
+            .ok()
+    }
+
+    fn find_wired(api: &HidApi) -> Option<Self> {
+        let dev = Self::command_interface(api, MOUSE_PID)?;
+        let mut me = Self::with_link(Link::wired(Box::new(dev)));
+        match me.get(MOUSE, P_PID) {
+            Ok(MOUSE_PID_U32) => Some(me),
+            _ => None,
+        }
+    }
+
+    fn find_receiver(api: &HidApi) -> Option<Self> {
+        let dev = Self::command_interface(api, RECEIVER_PID)?;
         let mut me = Self::with_transport(Box::new(dev));
         // Only claim the receiver if a Nightsword is paired to it.
         match me.get(MOUSE, P_PID) {
-            Ok(pid) if pid == 0x2b1c => Some(me),
+            Ok(MOUSE_PID_U32) => Some(me),
             Ok(_) => None,
             // The mouse may be asleep; the receiver is still ours.
             Err(_) => Some(me),
@@ -101,8 +126,12 @@ impl Nightsword {
     }
 
     fn with_transport(t: Box<dyn Transport>) -> Self {
+        Self::with_link(Link::new(t))
+    }
+
+    fn with_link(link: Link<Box<dyn Transport>>) -> Self {
         Self {
-            link: Link::new(t),
+            link,
             last_dpi: None,
             last_light: None,
             last_props: BTreeMap::new(),
@@ -272,8 +301,9 @@ impl Nightsword {
             let state = self.get(MOUSE, P_BATTERY_STATE).ok();
             let battery = level.map(|permille| Battery {
                 percent: (permille / 10).min(100) as u8,
-                // 2 is what it reports on battery; charging needs a capture to confirm.
-                charging: matches!(state, Some(1)),
+                // 2 is what it reports on battery; charging needs a capture
+                // to confirm. On the cable it reported 3 at 100 %.
+                charging: matches!(state, Some(1)) || self.link.is_wired(),
             });
             self.battery = Some((Instant::now(), battery));
         }
@@ -284,15 +314,20 @@ impl Nightsword {
 
 impl Backend for Nightsword {
     fn connection(&self) -> Connection {
-        Connection::Receiver
+        if self.link.is_wired() {
+            Connection::Cable
+        } else {
+            Connection::Receiver
+        }
     }
 
     fn info(&mut self) -> DeviceInfo {
+        let wired = self.link.is_wired();
         DeviceInfo {
             name: "Nightsword v2".into(),
-            connection: Connection::Receiver,
+            connection: self.connection(),
             vid: CORSAIR_VID,
-            pid: RECEIVER_PID,
+            pid: if wired { MOUSE_PID } else { RECEIVER_PID },
             firmware: None,
             protocol_ready: true,
             battery: self.read_battery(),
@@ -370,6 +405,10 @@ impl Backend for Nightsword {
     /// Same order as Web Hub (capture 16). The receiver answers, then drops
     /// off USB for about 5 s; both sessions are gone after that.
     fn set_polling(&mut self, hz: u32) -> Result<(), DeviceError> {
+        if self.link.is_wired() {
+            // Not captured yet: it may reset the mouse, and it's a flash write.
+            return Err(DeviceError::ProtocolPending);
+        }
         let value = polling_value(hz).ok_or_else(|| DeviceError::Protocol(format!("{hz} Hz isn't a rate the mouse supports")))?;
         self.set(MOUSE, P_MODE, MODE_HOST)?;
         self.set(RECEIVER, P_MODE, MODE_HOST)?;

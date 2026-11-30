@@ -9,21 +9,19 @@
   const def = $derived(BUTTONS.find((b) => b.id === app.selectedButton) ?? BUTTONS[0]);
   const binding = $derived<Binding>(profile.buttons[def.id] ?? { type: "default" });
 
-  const KINDS: { value: Binding["type"]; label: string; onMouse?: boolean }[] = [
+  const KINDS: { value: Binding["type"]; label: string }[] = [
     { value: "default", label: "Factory default" },
     { value: "disabled", label: "Off (does nothing)" },
     { value: "mouse", label: "Mouse button" },
     { value: "hotkey", label: "Keyboard key or shortcut" },
-    { value: "dpiUp", label: "DPI up", onMouse: true },
-    { value: "dpiDown", label: "DPI down", onMouse: true },
-    { value: "dpiCycle", label: "Next DPI stage", onMouse: true },
-    { value: "dpiShift", label: "Sniper (hold for lower DPI)", onMouse: true },
+    { value: "dpiUp", label: "DPI up" },
+    { value: "dpiDown", label: "DPI down" },
+    { value: "dpiCycle", label: "Next DPI stage" },
+    { value: "dpiShift", label: "Sniper (hold for lower DPI)" },
     { value: "nextProfile", label: "Next Nightdeck profile" },
     { value: "openDeck", label: "Open deck" },
     { value: "action", label: "Run an action" },
   ];
-  // The Stream Deck button runs in Nightdeck, so it can't change the mouse's DPI.
-  const kinds = $derived(KINDS.filter((k) => !(k.onMouse && def.id === "streamDeck")));
 
   const NIGHTDECK_KINDS: Binding["type"][] = ["nextProfile", "openDeck", "action"];
   const isCombo = (b: Binding | undefined) =>
@@ -87,7 +85,7 @@
           value={binding.type}
           onchange={(e) => set(fresh(e.currentTarget.value as Binding["type"]))}
         >
-          {#each kinds as k (k.value)}
+          {#each KINDS as k (k.value)}
             <option value={k.value}>{k.label}</option>
           {/each}
         </select>
@@ -100,7 +98,9 @@
           </select>
         {:else if binding.type === "hotkey"}
           <KeyCapture keys={binding.keys} onchange={(keys) => set({ type: "hotkey", keys })} />
-          {#if otherCombo && def.id !== "streamDeck"}
+          {#if def.id === "streamDeck" && binding.keys.length > 1}
+            <p class="hint">Nightdeck types key combinations on this button when you let go, so they can't be held. A single key is held for as long as you hold the button.</p>
+          {:else if otherCombo && def.id !== "streamDeck"}
             <p class="hint">Only one button per profile can use Ctrl, Shift or Alt for now. Single keys work on every button.</p>
           {/if}
         {:else if binding.type === "dpiShift"}
