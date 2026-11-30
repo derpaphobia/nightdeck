@@ -88,3 +88,9 @@ docs/CAPTURE_GUIDE.md     how to record the protocol
 ## Before you use it every day
 
 Close Corsair Web Hub while Nightdeck is in charge of the mouse. Otherwise the two may overwrite each other's onboard settings. The Elgato Stream Deck app can stay installed, but it won't react to the Stream Deck button: Nightdeck makes the button type F24 instead of Ctrl+Alt+F12, which toggled things in games.
+
+## Licence
+
+Nightdeck is free software under the [GNU General Public License v3.0 or later](LICENSE): you may use, share and change it, and if you share a changed version, it has to stay under the GPL with its source available.
+
+Nightdeck isn't made by, affiliated with or endorsed by Corsair or Elgato. Corsair, Nightsword and iCUE are trademarks of Corsair; Stream Deck is a trademark of Elgato.
