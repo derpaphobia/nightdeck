@@ -132,7 +132,7 @@
     </div>
 
     <div class="field">
-      <span class="label">Polling rate<span class="sub">Reports per second. Changing it makes the mouse pause for about 5 seconds.</span></span>
+      <span class="label">Polling rate<span class="sub">Reports per second. Changing it pauses the mouse: about 5 seconds wireless, a moment on the cable.</span></span>
       <div>
         <Segmented
           label="Polling rate"

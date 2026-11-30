@@ -459,14 +459,9 @@ fn change_polling(app: &AppHandle, hz: u32, game: Option<&str>) -> Outcome {
     let force_mock = app.state::<AppState>().store.lock().settings.force_mock;
     let state = app.state::<AppState>();
     let mut dev = state.device.lock();
-    if dev.connection() == Connection::Cable {
-        // Not captured over the cable yet. When the cable comes out, the
-        // receiver is a new device and gets the rate then.
-        return Outcome::Unchanged;
-    }
     let mut now = dev.polling();
     if now.is_none() && dev.connection() != Connection::Simulated {
-        // Maybe a stale USB handle: open the receiver again and read once more.
+        // Maybe a stale USB handle: open the device again and read once more.
         drop(dev);
         reopen_device(&state);
         dev = state.device.lock();
@@ -474,18 +469,20 @@ fn change_polling(app: &AppHandle, hz: u32, game: Option<&str>) -> Outcome {
     }
     match now {
         Some(current) if current == hz => return Outcome::Unchanged,
-        Some(current) => nlog!("polling: receiver has {current} Hz"),
+        Some(current) => nlog!("polling: {:?} has {current} Hz", dev.connection()),
         None => {
-            return Outcome::NotSent(
-                "Couldn't read the polling rate from the receiver, so it wasn't changed.".into(),
-            )
+            return Outcome::NotSent("Couldn't read the polling rate from the mouse, so it wasn't changed.".into())
         }
     }
-    let real = dev.connection() != Connection::Simulated;
+    let conn = dev.connection();
+    let real = conn != Connection::Simulated;
     if real {
+        // The receiver is gone for about 5 seconds, the mouse on its cable for
+        // under one (capture 18).
+        let pause = if conn == Connection::Cable { "for a moment" } else { "for about 5 seconds" };
         notify(app, &match game {
-            Some(name) => format!("Polling {hz} Hz for {name}. The mouse pauses for about 5 seconds."),
-            None => format!("Polling back to {hz} Hz. The mouse pauses for about 5 seconds."),
+            Some(name) => format!("Polling {hz} Hz for {name}. The mouse pauses {pause}."),
+            None => format!("Polling back to {hz} Hz. The mouse pauses {pause}."),
         });
     }
     if let Err(e) = dev.set_polling(hz) {
@@ -496,18 +493,29 @@ fn change_polling(app: &AppHandle, hz: u32, game: Option<&str>) -> Outcome {
     }
     let _ = app.emit("device-reconnecting", ());
 
-    let receiver_present = || {
+    // Whichever was changed resets: the receiver, or the mouse on its cable.
+    let pid = if conn == Connection::Cable { device::corsair::MOUSE_PID } else { device::corsair::RECEIVER_PID };
+    let present = || {
         let mut api = state.api.lock();
         let _ = api.refresh_devices();
-        let present = api.device_list().any(|d| d.product_id() == device::corsair::RECEIVER_PID);
+        let present = api.device_list().any(|d| d.vendor_id() == device::CORSAIR_VID && d.product_id() == pid);
         present
     };
-    // It answers first and drops off USB a moment later.
+    // It answers first and drops off USB a moment later: the receiver for
+    // seconds, the cable mouse for well under one, which this may not see.
+    // Waiting the full time also means the reset is over before reconnecting.
     let gone = Instant::now() + Duration::from_secs(3);
-    while receiver_present() && Instant::now() < gone {
+    let mut left = false;
+    while Instant::now() < gone {
+        if !present() {
+            left = true;
+            if conn != Connection::Cable {
+                break;
+            }
+        }
         std::thread::sleep(Duration::from_millis(100));
     }
-    nlog!("polling: receiver {} USB", if receiver_present() { "never left" } else { "left" });
+    nlog!("polling: {conn:?} {} USB", if left { "left" } else { "wasn't seen leaving" });
     let found = device::reconnect(
         || {
             let mut api = state.api.lock();

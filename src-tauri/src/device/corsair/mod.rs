@@ -404,11 +404,10 @@ impl Backend for Nightsword {
 
     /// Same order as Web Hub (capture 16). The receiver answers, then drops
     /// off USB for about 5 s; both sessions are gone after that.
+    /// On the cable both targets are the mouse: host mode twice, then the
+    /// rate, exactly as Web Hub does it there (capture 18). The mouse then
+    /// resets its USB connection for under a second.
     fn set_polling(&mut self, hz: u32) -> Result<(), DeviceError> {
-        if self.link.is_wired() {
-            // Not captured yet: it may reset the mouse, and it's a flash write.
-            return Err(DeviceError::ProtocolPending);
-        }
         let value = polling_value(hz).ok_or_else(|| DeviceError::Protocol(format!("{hz} Hz isn't a rate the mouse supports")))?;
         self.set(MOUSE, P_MODE, MODE_HOST)?;
         self.set(RECEIVER, P_MODE, MODE_HOST)?;
@@ -522,6 +521,17 @@ mod tests {
         let n = s.sets.len();
         assert_eq!(&s.sets[n - 2..], &[(0, 0x03, 2), (0, 0x01, 3)]);
         assert!(s.sets[..n - 2].contains(&(1, 0x03, 2)));
+    }
+
+    #[test]
+    fn cable_polling_bytes() {
+        // Capture 18 frames 19943-19963: host mode twice, then 2000 Hz (5).
+        let state = fake::capture_16_wired();
+        wired(&state).set_polling(2000).unwrap();
+        let s = state.lock().unwrap();
+        let n = s.sets.len();
+        assert_eq!(&s.sets[n - 3..], &[(0, 0x03, 2), (0, 0x03, 2), (0, 0x01, 5)]);
+        assert!(s.commands.iter().all(|(t, _)| *t == 0));
     }
 
     #[test]

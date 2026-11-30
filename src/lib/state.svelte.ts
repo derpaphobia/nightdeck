@@ -15,7 +15,7 @@ export type SaveState =
 class AppModel {
   store = $state<Store | null>(null);
   device = $state<DeviceInfo | null>(null);
-  /** True while the receiver resets after a polling change. */
+  /** True while the receiver or the mouse resets after a polling change. */
   reconnecting = $state(false);
   configPath = $state("");
   tab = $state<Tab>(TABS.includes(location.hash.slice(1) as Tab) ? (location.hash.slice(1) as Tab) : "performance");
