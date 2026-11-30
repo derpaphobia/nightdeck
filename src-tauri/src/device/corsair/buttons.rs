@@ -100,8 +100,9 @@ fn wanted(button: &str, label: &str, b: &Binding) -> Result<Wanted, String> {
                 Some((key, mods)) => Wanted::Action(OnboardAction::Keys { modifiers: mods.to_vec(), key: *key }),
             }
         }
-        Binding::DpiUp => Wanted::Action(OnboardAction::Dpi(2)),
-        Binding::DpiDown => Wanted::Action(OnboardAction::Dpi(1)),
+        // 01 is up, 02 down: checked on the mouse 2026-11-30 (#5).
+        Binding::DpiUp => Wanted::Action(OnboardAction::Dpi(1)),
+        Binding::DpiDown => Wanted::Action(OnboardAction::Dpi(2)),
         Binding::DpiCycle => Wanted::Action(OnboardAction::Dpi(6)),
         Binding::DpiShift { .. } => Wanted::Action(OnboardAction::Dpi(3)),
         Binding::OpenDeck | Binding::NextProfile | Binding::Action { .. } => remote()?,
@@ -327,8 +328,8 @@ pub fn import<T: Transport>(link: &mut Link<T>, tree: &ProfileTree, p: &mut Prof
                     None => continue,
                 }
             }
-            OnboardAction::Dpi(2) => Binding::DpiUp,
-            OnboardAction::Dpi(1) => Binding::DpiDown,
+            OnboardAction::Dpi(1) => Binding::DpiUp,
+            OnboardAction::Dpi(2) => Binding::DpiDown,
             OnboardAction::Dpi(6) => Binding::DpiCycle,
             OnboardAction::Dpi(3) => Binding::DpiShift { dpi: p.performance.sniper_dpi },
             OnboardAction::Dpi(_) => continue,
@@ -445,6 +446,17 @@ mod tests {
         assert_eq!(s.deletes, vec![0x6d73]);
         // The delete comes after the buttons file stopped pointing at it.
         assert_eq!(s.writes.last().map(|(id, _)| *id), Some(0x6d69));
+    }
+
+    #[test]
+    fn dpi_up_is_01_and_down_is_02() {
+        // Checked on the mouse (#5): 01 raises the stage, 02 lowers it.
+        let state = fresh();
+        mouse(&state).apply_buttons(&binds(&[("forward", Binding::DpiUp), ("back", Binding::DpiDown)])).unwrap();
+        let s = state.lock().unwrap();
+        let up = s.writes.iter().find(|(_, f)| f.starts_with(&fake::hex("6e 07 04 00"))).map(|(_, f)| f.clone());
+        assert_eq!(up, Some(fake::hex("6e 07 04 00 00 00 00 00 01")));
+        assert!(s.writes.iter().any(|(_, f)| *f == fake::hex("6e 07 04 00 00 00 00 00 02")));
     }
 
     #[test]

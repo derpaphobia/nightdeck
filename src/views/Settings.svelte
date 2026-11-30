@@ -143,7 +143,9 @@
     <div class="field">
       <span class="label">Version<span class="sub">Nightdeck checks for a new version when it starts</span></span>
       <div class="row">
-        <span class="muted">Nightdeck {version}</span>
+        <span class="muted"
+          >Nightdeck {version}{#if app.device?.firmware}, mouse firmware {app.device.firmware}{/if}</span
+        >
         {#if updates.available}
           <button type="button" class="btn primary" disabled={updates.installing} onclick={installUpdate}>
             {updates.installing ? "Installing…" : `Install ${updates.available.version} and restart`}

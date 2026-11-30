@@ -49,6 +49,18 @@ const P_ANGLE_SNAP: u8 = 0x07;
 const P_BATTERY: u8 = 0x0f;
 const P_BATTERY_STATE: u8 = 0x10;
 const P_PID: u8 = 0x12;
+/// Firmware version: `00 [major] [minor] [patch]` (capture 01: `00 08 01 21`
+/// = 8.1.33 on the mouse, 8.1.35 on the receiver).
+const P_FIRMWARE: u8 = 0x13;
+
+/// Firmware versions Nightdeck has been used with. Others get a notice.
+pub const TESTED_FIRMWARE: [&str; 2] = ["8.1.33", "8.4.46"];
+
+/// `get(P_FIRMWARE)` as a version string.
+fn firmware_version(value: u32) -> String {
+    let [_, major, minor, patch] = value.to_le_bytes();
+    format!("{major}.{minor}.{patch}")
+}
 const P_DPI_STAGE: u8 = 0x4f;
 /// On the receiver (target 0).
 const P_POLLING: u8 = 0x01;
@@ -91,6 +103,8 @@ pub struct Nightsword {
     last_light: Option<Vec<u8>>,
     last_props: BTreeMap<u8, u32>,
     battery: Option<(Instant, Option<Battery>)>,
+    /// The mouse's firmware version, read once per connection.
+    firmware: Option<String>,
     /// The active onboard profile's files. Kept between changes and read
     /// again when the mouse's active onboard profile changes.
     tree: Option<ProfileTree>,
@@ -150,6 +164,7 @@ impl Nightsword {
             last_light: None,
             last_props: BTreeMap::new(),
             battery: None,
+            firmware: None,
             tree: None,
             header: None,
             last_buttons: None,
@@ -431,6 +446,14 @@ impl Nightsword {
         Ok(())
     }
 
+    /// Asked once; a sleeping mouse is asked again next time.
+    fn firmware(&mut self) -> Option<String> {
+        if self.firmware.is_none() {
+            self.firmware = self.get(MOUSE, P_FIRMWARE).ok().map(firmware_version);
+        }
+        self.firmware.clone()
+    }
+
     fn read_battery(&mut self) -> Option<Battery> {
         let fresh = self.battery.as_ref().is_some_and(|(t, _)| t.elapsed() < Duration::from_secs(30));
         if !fresh {
@@ -465,7 +488,8 @@ impl Backend for Nightsword {
             connection: self.connection(),
             vid: CORSAIR_VID,
             pid: if wired { MOUSE_PID } else { RECEIVER_PID },
-            firmware: None,
+            firmware: self.firmware(),
+            firmware_tested: self.firmware().is_none_or(|f| TESTED_FIRMWARE.contains(&f.as_str())),
             protocol_ready: true,
             battery: self.read_battery(),
             polling_hz: self.polling(),
@@ -787,6 +811,26 @@ mod tests {
         let n = s.sets.len();
         assert_eq!(&s.sets[n - 3..], &[(0, 0x03, 2), (0, 0x03, 2), (0, 0x01, 5)]);
         assert!(s.commands.iter().all(|(t, _)| *t == 0));
+    }
+
+    #[test]
+    fn firmware_version_from_capture_01() {
+        // Frame 77: the mouse's reply to 02 13 is 00 08 01 21.
+        assert_eq!(firmware_version(u32::from_le_bytes([0x00, 0x08, 0x01, 0x21])), "8.1.33");
+        assert_eq!(firmware_version(u32::from_le_bytes([0x00, 0x08, 0x04, 0x2e])), "8.4.46");
+    }
+
+    #[test]
+    fn untested_firmware_is_flagged() {
+        let state = fake::capture_16();
+        state.lock().unwrap().props.insert((1, 0x13), u32::from_le_bytes([0x00, 0x08, 0x04, 0x2e]));
+        let info = mouse(&state).info();
+        assert_eq!(info.firmware.as_deref(), Some("8.4.46"));
+        assert!(info.firmware_tested);
+        state.lock().unwrap().props.insert((1, 0x13), u32::from_le_bytes([0x00, 0x09, 0x00, 0x01]));
+        let info = mouse(&state).info();
+        assert_eq!(info.firmware.as_deref(), Some("9.0.1"));
+        assert!(!info.firmware_tested);
     }
 
     #[test]

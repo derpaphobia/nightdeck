@@ -355,17 +355,27 @@ fn make_backup(state: &AppState) -> Res<backup::BackupInfo> {
     if conn == Connection::Simulated {
         return Err("No mouse is connected.".into());
     }
+    let firmware = dev.info().firmware;
     let files = dev.backup().map_err(|e| format!("Couldn't read the mouse's settings: {e}"))?;
     drop(dev);
-    let b = backup::MouseBackup::new(log::now(), format!("{conn:?}"), &files);
+    let b = backup::MouseBackup::new(log::now(), format!("{conn:?}"), firmware, &files);
     let info = backup::save(&backup_dir(state), &b)?;
     nlog!("backup: {} files to {}", info.files, info.file);
     Ok(info)
 }
 
-/// The first time Nightdeck sees a mouse, before it writes anything to it.
+/// The first time Nightdeck sees a mouse, and after its firmware changed,
+/// before Nightdeck writes anything to it.
 fn ensure_backup(state: &AppState) {
-    if !backup::list(&backup_dir(state)).is_empty() {
+    let latest = backup::list(&backup_dir(state)).into_iter().next();
+    let firmware = state.device.lock().info().firmware;
+    let changed = match (&latest, &firmware) {
+        (None, _) => true,
+        // Backups made before firmware was recorded don't count as a change.
+        (Some(b), Some(now)) => b.firmware.as_ref().is_some_and(|then| then != now),
+        (Some(_), None) => false,
+    };
+    if !changed {
         return;
     }
     if let Err(e) = make_backup(state) {

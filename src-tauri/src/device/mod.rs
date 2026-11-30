@@ -37,7 +37,10 @@ pub struct DeviceInfo {
     pub connection: Connection,
     pub vid: u16,
     pub pid: u16,
+    /// The mouse's firmware, e.g. "8.4.46".
     pub firmware: Option<String>,
+    /// False when the firmware is one Nightdeck hasn't been tested with.
+    pub firmware_tested: bool,
     /// False until the protocol for this device has been decoded.
     pub protocol_ready: bool,
     pub battery: Option<Battery>,

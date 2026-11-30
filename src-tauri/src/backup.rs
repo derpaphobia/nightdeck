@@ -22,6 +22,9 @@ pub struct MouseBackup {
     pub made: String,
     /// How the mouse was connected (Receiver or Cable).
     pub connection: String,
+    /// The mouse's firmware then, if known.
+    #[serde(default)]
+    pub firmware: Option<String>,
     /// File id (`6eee`) → contents (`60 6d 00 00 …`).
     pub files: BTreeMap<String, String>,
 }
@@ -33,12 +36,13 @@ pub struct BackupInfo {
     pub file: String,
     pub made: String,
     pub files: usize,
+    pub firmware: Option<String>,
 }
 
 impl MouseBackup {
-    pub fn new(made: String, connection: String, files: &BTreeMap<u16, Vec<u8>>) -> Self {
+    pub fn new(made: String, connection: String, firmware: Option<String>, files: &BTreeMap<u16, Vec<u8>>) -> Self {
         let files = files.iter().map(|(id, data)| (format!("{id:04x}"), to_hex(data))).collect();
-        Self { made, connection, files }
+        Self { made, connection, firmware, files }
     }
 
     pub fn files(&self) -> Result<BTreeMap<u16, Vec<u8>>, String> {
@@ -52,7 +56,7 @@ impl MouseBackup {
     }
 
     fn info(&self, file: String) -> BackupInfo {
-        BackupInfo { file, made: self.made.clone(), files: self.files.len() }
+        BackupInfo { file, made: self.made.clone(), files: self.files.len(), firmware: self.firmware.clone() }
     }
 }
 
@@ -119,7 +123,7 @@ mod tests {
     #[test]
     fn files_survive_saving_and_loading() {
         let d = dir("roundtrip");
-        let b = MouseBackup::new("2026-11-30 14:05:09Z".into(), "Receiver".into(), &files());
+        let b = MouseBackup::new("2026-11-30 14:05:09Z".into(), "Receiver".into(), None, &files());
         let info = save(&d, &b).unwrap();
         assert_eq!(info.file, "mouse-backup-2026-11-30-140509.json");
         assert_eq!(info.files, 2);
@@ -129,7 +133,7 @@ mod tests {
     #[test]
     fn never_saves_over_another_backup() {
         let d = dir("collide");
-        let b = MouseBackup::new("2026-11-30 14:05:09Z".into(), "Cable".into(), &files());
+        let b = MouseBackup::new("2026-11-30 14:05:09Z".into(), "Cable".into(), None, &files());
         assert_eq!(save(&d, &b).unwrap().file, "mouse-backup-2026-11-30-140509.json");
         assert_eq!(save(&d, &b).unwrap().file, "mouse-backup-2026-11-30-140509-2.json");
     }
@@ -138,7 +142,7 @@ mod tests {
     fn lists_newest_first_and_ignores_other_files() {
         let d = dir("list");
         for made in ["2026-11-29 10:00:00Z", "2026-11-30 09:00:00Z"] {
-            save(&d, &MouseBackup::new(made.into(), "Receiver".into(), &files())).unwrap();
+            save(&d, &MouseBackup::new(made.into(), "Receiver".into(), None, &files())).unwrap();
         }
         fs::write(d.join("nightdeck.json"), "{}").unwrap();
         fs::write(d.join("mouse-backup-broken.json"), "not json").unwrap();

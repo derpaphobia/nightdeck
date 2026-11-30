@@ -83,6 +83,7 @@ Device → host:
 | `0f` | Battery, per mille (730 = 73.0 %). Also pushed as an event |
 | `10` | Battery state (2 seen while running on battery) |
 | `11` / `12` | VID / PID |
+| `13` | Firmware version `00 [major] [minor] [patch]`. Capture 01: mouse `00 08 01 21` = 8.1.33, receiver (target 0) `00 08 01 23` = 8.1.35. The mouse was updated to 8.4.46 on 2026-11-30 |
 | `4f` | Current DPI stage (0-based) |
 | `01` (target 0) | Polling rate: 1 = 125, 2 = 250, 3 = 500, 4 = 1000, 5 = 2000, 6 = 4000, 7 = 8000 Hz (1, 3, 4, 5 seen in capture 16). Web Hub sets mouse host mode, receiver host mode, then this. The receiver answers OK, drops off USB and comes back ~5 s later with both sessions gone. Capture 06 missed the command because it was filtered by device address |
 | `6e` | Active onboard profile, 0-based index into file `6eee` (read 0 on 2026-11-20, 1 on 2026-11-22). **Very likely**; not seen changing in a capture |
@@ -145,7 +146,7 @@ Action file: `6e 07 [type] [sub] 00 00 00 00 [data]` (capture 16, profile button
 |---|---|---|
 | `02 00` | `01`–`05` | Mouse button: left, right, middle, back, forward |
 | `01 00` | `[count] [HID usages…]` | Keys, modifiers first as `e0`–`e7`. B = `01 05`, Ctrl+B = `02 e0 05`, Ctrl+Alt+F12 = `03 e0 e2 45` |
-| `04 00` | `02` / `01` / `06` / `03` | DPI up / down / cycle / sniper, in the order Web Hub listed them. **Up vs down unconfirmed on the mouse** |
+| `04 00` | `01` / `02` / `06` / `03` | DPI up / down / cycle / sniper. Up and down were checked on the mouse (2026-11-30): `01` raises the stage, `02` lowers it (the reverse of Web Hub's list order) |
 | `04 01` | `08` | Factory profile button: switch onboard profile |
 | `04 01` | `01` / `02` | Factory DPI buttons (ids 8 / 9) |
 

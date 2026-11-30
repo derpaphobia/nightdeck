@@ -31,6 +31,7 @@ impl Backend for MockMouse {
             vid: super::CORSAIR_VID,
             pid: 0,
             firmware: None,
+            firmware_tested: true,
             protocol_ready: true,
             battery: Some(Battery { percent: 86u8.saturating_sub(drained), charging: false }),
             polling_hz: Some(self.polling),

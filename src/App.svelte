@@ -113,6 +113,13 @@
         </p>
       {/if}
 
+      {#if device && !device.firmwareTested}
+        <p class="notice">
+          Your mouse has firmware {device.firmware}, which Nightdeck hasn't been tested with. Settings may not reach the
+          mouse as expected. Nightdeck backed up the mouse's settings first (Settings → Mouse backup).
+        </p>
+      {/if}
+
       {#if device && !device.protocolReady}
         <p class="notice">
           Connected. Settings are kept in Nightdeck until the USB captures are decoded, then they're sent to the mouse.

@@ -128,6 +128,7 @@ export interface BackupInfo {
   /** e.g. "2026-11-30 14:05:09Z" */
   made: string;
   files: number;
+  firmware: string | null;
 }
 
 export interface DeviceInfo {
@@ -136,6 +137,8 @@ export interface DeviceInfo {
   vid: number;
   pid: number;
   firmware: string | null;
+  /** False when the firmware is one Nightdeck hasn't been tested with. */
+  firmwareTested: boolean;
   protocolReady: boolean;
   battery: { percent: number; charging: boolean } | null;
   /** The polling rate right now (the receiver's, or the cable's). */
