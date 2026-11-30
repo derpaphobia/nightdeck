@@ -4,6 +4,7 @@
   import ProfileSwitcher from "./components/ProfileSwitcher.svelte";
   import { inTauri } from "./lib/api";
   import { app, type Tab } from "./lib/state.svelte";
+  import { checkForUpdates, installUpdate, updates } from "./lib/updates.svelte";
   import Apps from "./views/Apps.svelte";
   import Buttons from "./views/Buttons.svelte";
   import Deck from "./views/Deck.svelte";
@@ -27,6 +28,8 @@
   let loadError = $state("");
   let version = $state("");
   app.load().catch((e) => (loadError = String(e)));
+  // Once, quietly, a little after startup.
+  setTimeout(() => checkForUpdates(true), 5000);
   if (inTauri) {
     import("@tauri-apps/api/app").then(({ getVersion }) => getVersion()).then((v) => (version = v));
   }
@@ -99,6 +102,16 @@
         pollingHz={device?.pollingHz ?? app.store.settings.pollingHz}
         battery={device?.battery ?? null}
       />
+
+      {#if updates.available}
+        <p class="notice">
+          Nightdeck {updates.available.version} is available.
+          <button type="button" class="btn" disabled={updates.installing} onclick={installUpdate}>
+            {updates.installing ? "Installing…" : "Install and restart"}
+          </button>
+          {#if updates.message}<span class="err">{updates.message}</span>{/if}
+        </p>
+      {/if}
 
       {#if device && !device.protocolReady}
         <p class="notice">

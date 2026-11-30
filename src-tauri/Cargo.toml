@@ -27,6 +27,8 @@ active-win-pos-rs = "0.11"
 tauri-plugin-single-instance = "2"
 sysinfo = { version = "0.40.4", default-features = false, features = ["system"] }
 tauri-plugin-notification = "2"
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
 
 [profile.release]
 lto = true

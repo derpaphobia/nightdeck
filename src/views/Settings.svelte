@@ -2,6 +2,7 @@
   import KeyCapture from "../components/KeyCapture.svelte";
   import { inTauri } from "../lib/api";
   import { app } from "../lib/state.svelte";
+  import { checkForUpdates, installUpdate, updates } from "../lib/updates.svelte";
   import type { Settings } from "../lib/types";
 
   let draft = $state<Settings>($state.snapshot(app.store!.settings));
@@ -60,8 +61,20 @@
 
   {#if version}
     <div class="field">
-      <span class="label">Version</span>
-      <span class="muted">Nightdeck {version}</span>
+      <span class="label">Version<span class="sub">Nightdeck checks for a new version when it starts</span></span>
+      <div class="row">
+        <span class="muted">Nightdeck {version}</span>
+        {#if updates.available}
+          <button type="button" class="btn primary" disabled={updates.installing} onclick={installUpdate}>
+            {updates.installing ? "Installing…" : `Install ${updates.available.version} and restart`}
+          </button>
+        {:else}
+          <button type="button" class="btn" disabled={updates.checking} onclick={() => checkForUpdates()}>
+            {updates.checking ? "Checking…" : "Check for updates"}
+          </button>
+        {/if}
+        {#if updates.message}<span class="muted">{updates.message}</span>{/if}
+      </div>
     </div>
   {/if}
 

@@ -14,7 +14,7 @@ npm run tauri build                    # installers in src-tauri/target/release/
 node node_modules/vitest/vitest.mjs run  # UI logic tests (npm test where shims aren't blocked)
 ```
 
-GitHub Actions (`.github/workflows/build.yml`) builds Windows + Linux installers into a draft release when run by hand or on a `v*` tag.
+GitHub Actions (`.github/workflows/build.yml`) builds Windows + Linux installers into a draft release when run by hand or on a `v*` tag (lowercase). The installers are signed for the auto-updater with the owner's key (GitHub secrets `TAURI_SIGNING_PRIVATE_KEY` / `_PASSWORD`; the public key is in `tauri.conf.json`), and the release gets a `latest.json`. Installed copies only see an update once its release is **published** (drafts and pre-releases are never offered). A local `tauri build` needs the same two values as environment variables, so build releases on GitHub.
 
 ## Layout
 
