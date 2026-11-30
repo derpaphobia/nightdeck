@@ -44,10 +44,23 @@ const GET: u8 = 0x02;
 // Properties
 const P_MODE: u8 = 0x03;
 const P_BRIGHTNESS: u8 = 0x02;
-/// Web Hub's "Power saving": lights off on battery, 0/1 (capture 22).
+/// Web Hub's "Power saving mode": lights off and the shorter sleep time, 0/1
+/// (captures 22 and 25).
 const P_POWER_SAVING: u8 = 0x0b;
 const P_LIFT_OFF: u8 = 0x06;
 const P_ANGLE_SNAP: u8 = 0x07;
+/// Sleep Time on/off and its time in ms (capture 24).
+const P_SLEEP: u8 = 0x0d;
+const P_SLEEP_MS: u8 = 0x0e;
+/// Sleep time in ms while power saving mode is on (capture 22, 25).
+const P_POWER_SAVING_SLEEP_MS: u8 = 0x37;
+/// Web Hub's "Motion sense power saving" (capture 25).
+const P_MOTION_SENSE: u8 = 0xd7;
+
+/// Web Hub's box takes whole minutes.
+fn minutes_ms(m: u32) -> u32 {
+    m.clamp(1, 120) * 60_000
+}
 const P_BATTERY: u8 = 0x0f;
 const P_BATTERY_STATE: u8 = 0x10;
 const P_PID: u8 = 0x12;
@@ -250,6 +263,7 @@ impl Nightsword {
                 (P_DPI_STAGE, p.active_stage.min(4) as u32),
                 (P_ANGLE_SNAP, p.angle_snap as u32),
                 (P_LIFT_OFF, lift_off_value(p.lift_off)),
+                (P_SLEEP, p.sleep_after.is_some() as u32),
             ]
             .iter()
             .any(|(prop, v)| self.last_props.get(prop) != Some(v))
@@ -261,6 +275,8 @@ impl Nightsword {
             || self.last_light.as_ref() != Some(&light_file(l))
             || self.last_props.get(&P_BRIGHTNESS) != Some(&brightness_value(l))
             || self.last_props.get(&P_POWER_SAVING) != Some(&(l.off_on_battery as u32))
+            || self.last_props.get(&P_POWER_SAVING_SLEEP_MS) != Some(&minutes_ms(l.power_saving_sleep))
+            || self.last_props.get(&P_MOTION_SENSE) != Some(&(l.motion_sense as u32))
     }
 
     fn buttons_differ(&self, b: &BTreeMap<String, Binding>) -> bool {
@@ -360,6 +376,11 @@ impl Nightsword {
         self.set_if_changed(P_DPI_STAGE, p.active_stage.min(4) as u32)?;
         self.set_if_changed(P_ANGLE_SNAP, p.angle_snap as u32)?;
         self.set_if_changed(P_LIFT_OFF, lift_off_value(p.lift_off))?;
+        // Web Hub's order: the switch, then the time (capture 24).
+        self.set_if_changed(P_SLEEP, p.sleep_after.is_some() as u32)?;
+        if let Some(m) = p.sleep_after {
+            self.set_if_changed(P_SLEEP_MS, minutes_ms(m))?;
+        }
         if wrote {
             self.touch_profile(tree)?;
         }
@@ -395,6 +416,8 @@ impl Nightsword {
         }
         self.set_if_changed(P_BRIGHTNESS, brightness_value(l))?;
         self.set_if_changed(P_POWER_SAVING, l.off_on_battery as u32)?;
+        self.set_if_changed(P_POWER_SAVING_SLEEP_MS, minutes_ms(l.power_saving_sleep))?;
+        self.set_if_changed(P_MOTION_SENSE, l.motion_sense as u32)?;
         Ok(())
     }
 
@@ -438,6 +461,15 @@ impl Nightsword {
         }
         if let Ok(v) = self.get(MOUSE, P_POWER_SAVING) {
             p.lighting.off_on_battery = v != 0;
+        }
+        if let Ok(ms) = self.get(MOUSE, P_POWER_SAVING_SLEEP_MS) {
+            p.lighting.power_saving_sleep = (ms / 60_000).max(1);
+        }
+        if let Ok(v) = self.get(MOUSE, P_MOTION_SENSE) {
+            p.lighting.motion_sense = v != 0;
+        }
+        if let (Ok(on), Ok(ms)) = (self.get(MOUSE, P_SLEEP), self.get(MOUSE, P_SLEEP_MS)) {
+            p.performance.sleep_after = (on != 0).then_some((ms / 60_000).max(1));
         }
         // Remember what's on the mouse so the first save doesn't rewrite it.
         self.last_dpi = Some(dpi);
@@ -910,6 +942,35 @@ mod tests {
         assert!(mouse(&state).mouse_present());
         // A receiver that doesn't answer prop 36 counts as present, as before.
         assert!(mouse(&fake::capture_16()).mouse_present());
+    }
+
+    #[test]
+    fn sleep_and_power_saving_props_like_web_hub() {
+        // Capture 24: Sleep Time on with 5 minutes is 0d = 1, then 0e = 300000.
+        // Capture 25: power saving mode 0b, motion sense d7. Capture 22: the
+        // power-saving sleep time 37 = 60000 for 1 minute.
+        let state = fake::capture_16();
+        let mut m = mouse(&state);
+        let mut p = Profile::new("a".into(), "A".into());
+        p.performance.sleep_after = Some(5);
+        p.lighting.off_on_battery = true;
+        p.lighting.motion_sense = true;
+        assert!(m.apply_profile(&p).iter().all(|r| r.is_ok()));
+        let sets = state.lock().unwrap().sets.clone();
+        let at = |prop: u8, v: u32| sets.iter().position(|s| *s == (1, prop, v));
+        assert!(at(0x0d, 1).unwrap() < at(0x0e, 300_000).unwrap(), "switch before time");
+        assert!(at(0x0b, 1).is_some() && at(0x37, 60_000).is_some() && at(0xd7, 1).is_some());
+
+        p.performance.sleep_after = None;
+        assert!(m.apply_profile(&p).iter().all(|r| r.is_ok()));
+        assert_eq!(state.lock().unwrap().sets.last(), Some(&(1, 0x03, 1)));
+        assert!(state.lock().unwrap().sets.contains(&(1, 0x0d, 0)));
+
+        let mut back = Profile::new("b".into(), "B".into());
+        assert!(m.import(&mut back));
+        assert_eq!(back.performance.sleep_after, None);
+        assert!(back.lighting.off_on_battery && back.lighting.motion_sense);
+        assert_eq!(back.lighting.power_saving_sleep, 1);
     }
 
     #[test]

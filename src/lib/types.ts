@@ -36,6 +36,8 @@ export interface Performance {
   pollingHz: number | null;
   liftOff: LiftOff;
   angleSnap: boolean;
+  /** Minutes without use before the mouse sleeps; null = never. */
+  sleepAfter: number | null;
 }
 
 export type Effect = "static" | "rainbow" | "colorShift" | "colorPulse" | "watercolor" | "horizon" | "off";
@@ -50,8 +52,11 @@ export interface Lighting {
   brightness: number;
   /** 0–100; the mouse has slow, medium and fast. */
   speed: number;
-  /** Web Hub's "Power saving". */
+  /** Web Hub's "Power saving mode": lights off, and the mouse sleeps after `powerSavingSleep` minutes. */
   offOnBattery: boolean;
+  powerSavingSleep: number;
+  /** Web Hub's "Motion sense power saving": lights off while the mouse moves. */
+  motionSense: boolean;
   /** Colour shift and colour pulse. */
   colorMode: ColorMode;
   /** Horizon. */

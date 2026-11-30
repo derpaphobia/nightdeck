@@ -96,6 +96,7 @@ export function defaultProfile(id: string, name: string): Profile {
       pollingHz: null,
       liftOff: "low",
       angleSnap: false,
+      sleepAfter: 15,
     },
     lighting: {
       effect: "static",
@@ -104,6 +105,8 @@ export function defaultProfile(id: string, name: string): Profile {
       brightness: 70,
       speed: 50,
       offOnBattery: false,
+      powerSavingSleep: 1,
+      motionSense: false,
       colorMode: "random",
       direction: "right",
     },

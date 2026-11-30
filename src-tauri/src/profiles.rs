@@ -35,6 +35,18 @@ pub struct Performance {
     pub polling_hz: Option<u32>,
     pub lift_off: LiftOff,
     pub angle_snap: bool,
+    /// Minutes without use before the mouse sleeps; None = never (Web Hub's
+    /// Sleep Time). The factory value is 15.
+    #[serde(default = "factory_sleep")]
+    pub sleep_after: Option<u32>,
+}
+
+fn factory_sleep() -> Option<u32> {
+    Some(15)
+}
+
+fn factory_power_saving_sleep() -> u32 {
+    1
 }
 
 impl Default for Performance {
@@ -54,6 +66,7 @@ impl Default for Performance {
             polling_hz: None,
             lift_off: LiftOff::Low,
             angle_snap: false,
+            sleep_after: factory_sleep(),
         }
     }
 }
@@ -103,8 +116,16 @@ pub struct Lighting {
     pub brightness: u8,
     /// 0–100
     pub speed: u8,
-    /// Turn lighting off when running on battery (Web Hub's "Power saving").
+    /// Web Hub's "Power saving mode": lights off, and the mouse sleeps after
+    /// `power_saving_sleep` minutes instead of `sleep_after`. Named for what
+    /// an earlier version thought it did; the JSON key stays.
     pub off_on_battery: bool,
+    /// Minutes before the mouse sleeps while power saving is on (factory: 1).
+    #[serde(default = "factory_power_saving_sleep")]
+    pub power_saving_sleep: u32,
+    /// Web Hub's "Motion sense power saving": lights off while the mouse moves.
+    #[serde(default)]
+    pub motion_sense: bool,
     /// Colour shift and colour pulse: random colours, or `color` and `color2`.
     #[serde(default)]
     pub color_mode: ColorMode,
@@ -122,6 +143,8 @@ impl Default for Lighting {
             brightness: 70,
             speed: 50,
             off_on_battery: false,
+            power_saving_sleep: factory_power_saving_sleep(),
+            motion_sense: false,
             color_mode: ColorMode::Random,
             direction: Direction::Right,
         }

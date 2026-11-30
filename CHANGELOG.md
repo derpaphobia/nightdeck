@@ -2,11 +2,17 @@
 
 What changed in each version of Nightdeck, newest first. Each version's section becomes the text of its GitHub release.
 
-## 0.2.7
+## 0.2.8
 
+0.2.7 was built but never published; everything from it is here.
+
+- **Deck overlay:** restyled to match the app: a chamfered panel, keys as keycaps in a recessed groove, and keys 1–9 numbered. The Deck tab's keys look the same.
+- **Sleep:** Performance → "Sleep when not used" sets whether and after how many minutes the mouse sleeps (Web Hub's Sleep Time; 15 minutes from the factory).
+- **Power saving** (Lighting): turns the lights off and makes the mouse sleep sooner, with its own time (1 minute from the factory). This is Web Hub's Power saving mode; in 0.2.7 it was wrongly called "lights off on battery".
+- **Lights off while moving** (Lighting): Web Hub's Motion sense power saving.
+- **Faster button saves:** changing a button no longer reads the mouse's button files again, so the lights flash white for less time.
 - **Key combinations:** any number of buttons can now have a Ctrl, Shift or Alt combination, on the mouse itself, the Stream Deck button included (so combinations can be held there too).
 - **Lighting:** speed (slow, medium, fast) for every moving effect, random or two alternating colours for colour shift and colour pulse, and the direction for Horizon.
-- **Lights off on battery** works now (Web Hub calls it Power saving).
 - **Asleep or switched off:** Nightdeck notices when the mouse sleeps, shows it, stops asking the mouse things in the meantime, and sends anything you changed as soon as it wakes. A polling change waits for it too.
 
 ## 0.2.6

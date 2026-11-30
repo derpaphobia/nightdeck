@@ -84,10 +84,11 @@ Device → host:
 | `10` | Battery state (2 seen while running on battery) |
 | `11` / `12` | VID / PID |
 | `06` | Lift-off: `02` low, `03` medium, `04` high (capture 23) |
-| `0b` | **Power Saving** (lights off on battery): 0 off, 1 on (capture 22) |
-| `0d` | 1 before and after turning on Web Hub's Sleep Time; meaning **unverified** |
-| `0e` | 900000 (15 min) by default; meaning **unverified**, perhaps the idle time before power saving |
-| `37` | Sleep Time in ms: Web Hub's "1 min" wrote 60000 (capture 22) |
+| `0b` | **Power saving mode** (Web Hub, Device Settings): lights off, and the mouse sleeps after `37` instead of `0e`. 0 off, 1 on (captures 22, 25) |
+| `0d` | **Sleep Time** on/off (capture 24) |
+| `0e` | Sleep Time in ms: 900000 = 15 min (factory), 300000 = 5 min. Web Hub writes `0d` then `0e` (capture 24) |
+| `37` | Sleep time in ms **while power saving mode is on**: 60000 = 1 min, which Web Hub shows when power saving is turned on (captures 22, 25). Why the mouse slept after a minute in capture 20 |
+| `d7` | **Motion sense power saving**: lights off while the mouse moves, 0/1 (capture 25) |
 | `13` | Firmware version `00 [major] [minor] [patch]`. Capture 01: mouse `00 08 01 21` = 8.1.33, receiver (target 0) `00 08 01 23` = 8.1.35. The mouse was updated to 8.4.46 on 2026-11-30 |
 | `4f` | Current DPI stage (0-based) |
 | `01` (target 0) | Polling rate: 1 = 125, 2 = 250, 3 = 500, 4 = 1000, 5 = 2000, 6 = 4000, 7 = 8000 Hz (1, 3, 4, 5 seen in capture 16). Web Hub sets mouse host mode, receiver host mode, then this. The receiver answers OK, drops off USB and comes back ~5 s later with both sessions gone. Capture 06 missed the command because it was filtered by device address |

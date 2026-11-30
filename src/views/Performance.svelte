@@ -181,6 +181,40 @@
         }}
       />
     </div>
+
+    <div class="field">
+      <label for="sleep">Sleep when not used<span class="sub">Saves battery. Moving the mouse wakes it</span></label>
+      <div class="row">
+        <input
+          id="sleep"
+          type="checkbox"
+          class="switch"
+          checked={perf.sleepAfter !== null}
+          onchange={(e) => {
+            perf.sleepAfter = e.currentTarget.checked ? 15 : null;
+            app.touch();
+          }}
+        />
+        {#if perf.sleepAfter !== null}
+          <label class="row muted">
+            after
+            <input
+              type="number"
+              min="1"
+              max="120"
+              style="width: 70px"
+              aria-label="Minutes before the mouse sleeps"
+              value={perf.sleepAfter}
+              onchange={(e) => {
+                perf.sleepAfter = Math.min(120, Math.max(1, Math.round(Number(e.currentTarget.value) || 1)));
+                app.touch();
+              }}
+            />
+            min
+          </label>
+        {/if}
+      </div>
+    </div>
   </div>
 </section>
 

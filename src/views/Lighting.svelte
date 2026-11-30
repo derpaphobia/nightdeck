@@ -173,16 +173,50 @@
 
   <div class="field">
     <label for="batt"
-      >Lights off on battery<span class="sub">Web Hub calls this Power saving. Lighting roughly halves battery life</span
+      >Power saving<span class="sub">Turns the lights off, and the mouse sleeps sooner. Web Hub calls it Power saving mode</span
       ></label
     >
+    <div class="row">
+      <input
+        id="batt"
+        type="checkbox"
+        class="switch"
+        checked={light.offOnBattery}
+        onchange={(e) => {
+          light.offOnBattery = e.currentTarget.checked;
+          app.touch();
+        }}
+      />
+      {#if light.offOnBattery}
+        <label class="row muted">
+          sleeps after
+          <input
+            type="number"
+            min="1"
+            max="120"
+            style="width: 70px"
+            aria-label="Minutes before the mouse sleeps while power saving"
+            value={light.powerSavingSleep}
+            onchange={(e) => {
+              light.powerSavingSleep = Math.min(120, Math.max(1, Math.round(Number(e.currentTarget.value) || 1)));
+              app.touch();
+            }}
+          />
+          min
+        </label>
+      {/if}
+    </div>
+  </div>
+
+  <div class="field">
+    <label for="motion">Lights off while moving<span class="sub">Web Hub calls it Motion sense power saving</span></label>
     <input
-      id="batt"
+      id="motion"
       type="checkbox"
       class="switch"
-      checked={light.offOnBattery}
+      checked={light.motionSense}
       onchange={(e) => {
-        light.offOnBattery = e.currentTarget.checked;
+        light.motionSense = e.currentTarget.checked;
         app.touch();
       }}
     />
