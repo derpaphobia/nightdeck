@@ -53,10 +53,9 @@ GitHub Actions (`.github/workflows/build.yml`) builds Windows + Linux installers
 
 1. **On-device check:** which DPI action value is "up" (`04 00` `02` vs `01`, docs/PROTOCOL.md). Everything else from the mouse-basics checklist, including the button ids, is confirmed.
 2. **Two key combinations in one profile:** capture 19 (two buttons on Ctrl+ combinations, then restore) to see how `6eee` lists more than one. Until then Nightdeck sends one combination per profile and says so, and Stream Deck button combinations are typed by Nightdeck on release (no hold).
-3. **On-device check:** the shorter host mode (0.2.4) asks prop `6e` outside host mode. Confirmed on the cable; on the receiver, if it's refused, every save falls back to reading everything (lights white for longer).
-4. ~~Visual redesign~~ done in 0.2.0 ("lit hardware", see docs/superpowers/specs/2026-11-25-lit-hardware-design.md). Next: the deck overlay in the same style.
-5. Effect speed/direction, Medium lift-off (assumed 3). ~~Wired mode~~ done in 0.2.3.
-6. Later: Raw Input instead of global shortcuts for F13–F24 (issue #2), RawAccel integration (owner's idea), the extra Web Hub settings (motion sync, ripple control, motion-sense power saving).
+3. ~~Visual redesign~~ done in 0.2.0 ("lit hardware", see docs/superpowers/specs/2026-11-25-lit-hardware-design.md). Next: the deck overlay in the same style.
+4. Effect speed/direction, Medium lift-off (assumed 3). ~~Wired mode~~ done in 0.2.3.
+5. Later: Raw Input instead of global shortcuts for F13–F24 (issue #2), RawAccel integration (owner's idea), the extra Web Hub settings (motion sync, ripple control, motion-sense power saving).
 
 ## Conventions
 
