@@ -57,6 +57,15 @@ const MODE_ONBOARD: u32 = 1;
 const MODE_HOST: u32 = 2;
 
 
+/// Brightness prop value: 0–1000, 0 when lighting is off.
+fn brightness_value(l: &Lighting) -> u32 {
+    if l.effect == Effect::Off {
+        0
+    } else {
+        l.brightness.min(100) as u32 * 10
+    }
+}
+
 /// Web Hub's Low and High are 2 and 4 (capture 07). Medium is assumed to be 3.
 fn lift_off_value(l: LiftOff) -> u32 {
     match l {
@@ -82,8 +91,13 @@ pub struct Nightsword {
     last_light: Option<Vec<u8>>,
     last_props: BTreeMap<u8, u32>,
     battery: Option<(Instant, Option<Battery>)>,
-    /// The active onboard profile's files, re-read before every change.
+    /// The active onboard profile's files. Kept between changes and read
+    /// again when the mouse's active onboard profile changes.
     tree: Option<ProfileTree>,
+    /// The profile header as last read or written.
+    header: Option<Vec<u8>>,
+    /// The bindings last sent (as JSON), so unchanged buttons aren't sent again.
+    last_buttons: Option<String>,
 }
 impl Nightsword {
     /// The mouse on its cable if it's plugged in (it then talks over the
@@ -137,6 +151,8 @@ impl Nightsword {
             last_props: BTreeMap::new(),
             battery: None,
             tree: None,
+            header: None,
+            last_buttons: None,
         }
     }
 
@@ -170,12 +186,112 @@ impl Nightsword {
     fn refresh_tree(&mut self) -> Result<ProfileTree, Proto> {
         let tree = ProfileTree::resolve(&mut self.link)?;
         if self.tree.as_ref() != Some(&tree) {
-            self.last_dpi = None;
-            self.last_light = None;
-            self.last_props.clear();
+            self.forget();
             self.tree = Some(tree.clone());
         }
         Ok(tree)
+    }
+
+    /// Drops everything remembered about the mouse's files.
+    fn forget(&mut self) {
+        self.tree = None;
+        self.header = None;
+        self.last_dpi = None;
+        self.last_light = None;
+        self.last_props.clear();
+        self.last_buttons = None;
+    }
+
+    /// While the mouse is in host mode its lights are white, so changes keep
+    /// host mode short: what Nightdeck already read is kept, and the files
+    /// are only read again when the active onboard profile changed (the
+    /// profile button) or can't be checked. Asked outside host mode.
+    fn check_slot(&mut self) {
+        let Some(cached) = self.tree.as_ref().map(|t| t.slot) else { return };
+        match self.get(MOUSE, files::P_ACTIVE_PROFILE) {
+            Ok(slot) if slot == cached => {}
+            _ => self.forget(),
+        }
+    }
+
+    /// The cached files, or read them (in host mode).
+    fn tree_in(&mut self) -> Result<ProfileTree, Proto> {
+        match &self.tree {
+            Some(t) => Ok(t.clone()),
+            None => self.refresh_tree(),
+        }
+    }
+
+    /// Whether `p` would change anything on the mouse. True when unsure.
+    fn performance_differs(&self, p: &Performance) -> bool {
+        let Some(dpi) = &self.last_dpi else { return true };
+        patch_dpi(dpi.clone(), p) != *dpi
+            || [
+                (P_DPI_STAGE, p.active_stage.min(4) as u32),
+                (P_ANGLE_SNAP, p.angle_snap as u32),
+                (P_LIFT_OFF, lift_off_value(p.lift_off)),
+            ]
+            .iter()
+            .any(|(prop, v)| self.last_props.get(prop) != Some(v))
+    }
+
+    fn lighting_differs(&self, l: &Lighting) -> bool {
+        let has_effect = self.tree.as_ref().is_some_and(|t| t.light_effect.is_some());
+        !has_effect
+            || self.last_light.as_ref() != Some(&light_file(l))
+            || self.last_props.get(&P_BRIGHTNESS) != Some(&brightness_value(l))
+    }
+
+    fn buttons_differ(&self, b: &BTreeMap<String, Binding>) -> bool {
+        self.last_buttons.is_none() || self.last_buttons != serde_json::to_string(b).ok()
+    }
+
+    /// Sends the parts given, in one host-mode session, and only the ones
+    /// that would change something; with nothing to send it doesn't enter
+    /// host mode at all.
+    fn apply_parts(
+        &mut self,
+        perf: Option<&Performance>,
+        light: Option<&Lighting>,
+        buttons: Option<&BTreeMap<String, Binding>>,
+    ) -> [Result<(), DeviceError>; 3] {
+        self.check_slot();
+        let perf = perf.filter(|p| self.performance_differs(p));
+        let light = light.filter(|l| self.lighting_differs(l));
+        let buttons = buttons.filter(|b| self.buttons_differ(b));
+        let mut parts = [Ok(()), Ok(()), Ok(())];
+        if perf.is_none() && light.is_none() && buttons.is_none() {
+            return parts;
+        }
+        let session = self.with_host_mode(|me| {
+            let tree = me.tree_in()?;
+            if let Some(p) = perf {
+                parts[0] = me.performance_in(&tree, p).map_err(DeviceError::from);
+            }
+            if let Some(l) = light {
+                parts[1] = me.lighting_in(tree.clone(), l).map_err(DeviceError::from);
+            }
+            if let Some(b) = buttons {
+                let sent = me.buttons_in(&tree, b);
+                if matches!(&sent, Ok(problems) if problems.is_empty()) {
+                    me.last_buttons = serde_json::to_string(b).ok();
+                } else {
+                    me.last_buttons = None;
+                }
+                parts[2] = buttons_result(sent);
+            }
+            Ok(())
+        });
+        if let Err(e) = session {
+            // Couldn't start (or end) the session: report it on every part
+            // that didn't fail by itself, and read everything next time.
+            self.forget();
+            let message = DeviceError::from(e).to_string();
+            for part in parts.iter_mut().filter(|r| r.is_ok()) {
+                *part = Err(DeviceError::Protocol(message.clone()));
+            }
+        }
+        parts
     }
 
     /// Runs `f` with the mouse in host mode, and always hands control back
@@ -191,7 +307,10 @@ impl Nightsword {
 
     /// DPI stages, lift-off and angle snap. Runs in host mode.
     fn performance_in(&mut self, tree: &ProfileTree, p: &Performance) -> Result<(), Proto> {
-        let current = self.read_file(tree.header.dpi)?;
+        let current = match self.last_dpi.clone() {
+            Some(dpi) => dpi,
+            None => self.read_file(tree.header.dpi)?,
+        };
         let wanted = patch_dpi(current.clone(), p);
         let mut wrote = false;
         if wanted != current && self.last_dpi.as_ref() != Some(&wanted) {
@@ -235,8 +354,7 @@ impl Nightsword {
                 self.tree = Some(ProfileTree { light_effect: Some(effect), ..tree });
             }
         }
-        let brightness = if l.effect == Effect::Off { 0 } else { l.brightness.min(100) as u32 * 10 };
-        self.set_if_changed(P_BRIGHTNESS, brightness)?;
+        self.set_if_changed(P_BRIGHTNESS, brightness_value(l))?;
         Ok(())
     }
 
@@ -247,10 +365,15 @@ impl Nightsword {
 
     /// Web Hub updates the profile's "last changed" time after every change.
     fn touch_profile(&mut self, tree: &ProfileTree) -> Result<(), Proto> {
-        let mut header = self.read_file(tree.header_id)?;
+        let mut header = match self.header.take() {
+            Some(h) => h,
+            None => self.read_file(tree.header_id)?,
+        };
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as u32).unwrap_or(0);
         touch_header(&mut header, now);
-        self.write_file(tree.header_id, &header)
+        self.write_file(tree.header_id, &header)?;
+        self.header = Some(header);
+        Ok(())
     }
 
     /// `import` without the host-mode wrapper.
@@ -336,41 +459,19 @@ impl Backend for Nightsword {
     }
 
     fn apply_performance(&mut self, p: &Performance) -> Result<(), DeviceError> {
-        self.with_host_mode(|me| {
-            let tree = me.refresh_tree()?;
-            me.performance_in(&tree, p)
-        })?;
-        Ok(())
+        let [r, _, _] = self.apply_parts(Some(p), None, None);
+        r
     }
 
     fn apply_lighting(&mut self, l: &Lighting) -> Result<(), DeviceError> {
-        self.with_host_mode(|me| {
-            let tree = me.refresh_tree()?;
-            me.lighting_in(tree, l)
-        })?;
-        Ok(())
+        let [_, r, _] = self.apply_parts(None, Some(l), None);
+        r
     }
 
     /// One host-mode session and one look-up of the profile's files for
     /// everything, instead of one each: switching profiles is quicker.
     fn apply_profile(&mut self, p: &Profile) -> [Result<(), DeviceError>; 3] {
-        let mut parts = [Ok(()), Ok(()), Ok(())];
-        let session = self.with_host_mode(|me| {
-            let tree = me.refresh_tree()?;
-            parts[0] = me.performance_in(&tree, &p.performance).map_err(DeviceError::from);
-            parts[1] = me.lighting_in(tree.clone(), &p.lighting).map_err(DeviceError::from);
-            parts[2] = buttons_result(me.buttons_in(&tree, &p.buttons));
-            Ok(())
-        });
-        if let Err(e) = session {
-            // Couldn't start (or end) the session: report it on every part
-            // that didn't fail by itself.
-            let message = DeviceError::from(e).to_string();
-            for part in parts.iter_mut().filter(|r| r.is_ok()) {
-                *part = Err(DeviceError::Protocol(message.clone()));
-            }
-        }
-        parts
+        self.apply_parts(Some(&p.performance), Some(&p.lighting), Some(&p.buttons))
     }
 
     /// Files read as empty unless the mouse is in host mode.
@@ -417,10 +518,8 @@ impl Backend for Nightsword {
     }
 
     fn apply_buttons(&mut self, b: &BTreeMap<String, Binding>) -> Result<(), DeviceError> {
-        buttons_result(self.with_host_mode(|me| {
-            let tree = me.refresh_tree()?;
-            me.buttons_in(&tree, b)
-        }))
+        let [_, _, r] = self.apply_parts(None, None, Some(b));
+        r
     }
 }
 
@@ -479,6 +578,57 @@ mod tests {
         let opens = state.lock().unwrap().commands.iter().filter(|c| **c == (0, 0x0d)).count();
         // At most one read per file opened: none needs a second piece.
         assert!(reads <= opens, "{reads} reads for {opens} files");
+    }
+
+    #[test]
+    fn unchanged_profile_doesnt_enter_host_mode() {
+        // Host mode turns the lights white, so a save that changes nothing
+        // only asks which onboard profile is active.
+        let state = fake::capture_16();
+        let mut m = mouse(&state);
+        let p = Profile::new("a".into(), "A".into());
+        assert!(m.apply_profile(&p).iter().all(|r| r.is_ok()));
+        let before = state.lock().unwrap().commands.len();
+        assert!(m.apply_profile(&p).iter().all(|r| r.is_ok()));
+        let s = state.lock().unwrap();
+        let after = &s.commands[before..];
+        assert!(after.iter().all(|(_, c)| *c == 0x02), "{after:02x?}");
+    }
+
+    #[test]
+    fn colour_change_only_writes_while_in_host_mode() {
+        let state = fake::capture_16();
+        state.lock().unwrap().props.insert((1, 0x6e), 0);
+        let mut m = mouse(&state);
+        let mut p = Profile::new("a".into(), "A".into());
+        p.lighting.effect = Effect::Static;
+        p.lighting.color = "#00ff00".into();
+        assert!(m.apply_profile(&p).iter().all(|r| r.is_ok()));
+        let before = state.lock().unwrap().commands.len();
+        p.lighting.color = "#0000ff".into();
+        assert!(m.apply_profile(&p).iter().all(|r| r.is_ok()));
+        let s = state.lock().unwrap();
+        let after = &s.commands[before..];
+        // No reads at all: the effect file and the header are written from memory.
+        assert!(!after.iter().any(|(_, c)| *c == 0x08 || *c == 0x09), "{after:02x?}");
+        assert_eq!(after.iter().filter(|(_, c)| *c == 0x06).count(), 2);
+        let ids: Vec<u16> = s.writes.iter().rev().take(2).map(|(id, _)| *id).collect();
+        assert_eq!(ids, vec![0x6d60, 0x6d6e]);
+    }
+
+    #[test]
+    fn profile_button_switch_reads_the_files_again() {
+        let state = fake::capture_16();
+        let mut m = mouse(&state);
+        let mut p = Profile::new("a".into(), "A".into());
+        assert!(m.apply_profile(&p).iter().all(|r| r.is_ok()));
+        // The mouse's own profile button moves it to onboard profile 0.
+        state.lock().unwrap().props.insert((1, 0x6e), 0);
+        p.lighting.color = "#123456".into();
+        assert!(m.apply_profile(&p).iter().all(|r| r.is_ok()));
+        // The change lands in profile 0's files, not the remembered profile 1's.
+        let s = state.lock().unwrap();
+        assert_eq!(s.writes.last().map(|(id, _)| *id), Some(0x6d60));
     }
 
     #[test]

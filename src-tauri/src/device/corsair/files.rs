@@ -19,7 +19,7 @@ const DELETE: u8 = 0x0c;
 const OPEN: u8 = 0x0d;
 
 /// Which onboard profile is active (0-based).
-const P_ACTIVE_PROFILE: u8 = 0x6e;
+pub const P_ACTIVE_PROFILE: u8 = 0x6e;
 pub const F_PROFILE_LIST: u16 = 0x6eee;
 
 pub fn read_file<T: Transport>(link: &mut Link<T>, res: u16) -> Result<Vec<u8>, Proto> {
