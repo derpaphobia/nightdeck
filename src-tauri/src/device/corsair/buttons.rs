@@ -499,7 +499,8 @@ mod tests {
         let s = state.lock().unwrap();
         assert_eq!(s.files[&0x6d6d], fake::hex("6e 07 01 00 00 00 00 00 01 73"));
         assert!(!stream_deck_on_mouse(&hotkey(&["Ctrl", "Q"])));
-        assert!(!stream_deck_on_mouse(&hotkey(&["Å"])));
+        assert!(!stream_deck_on_mouse(&hotkey(&["MediaPlayPause"])));
+        assert!(stream_deck_on_mouse(&hotkey(&["Å"])));
         assert!(!stream_deck_on_mouse(&hotkey(&["Shift"])));
         assert!(stream_deck_on_mouse(&hotkey(&["F"])));
     }

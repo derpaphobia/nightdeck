@@ -65,7 +65,9 @@ Use exact, easy-to-spot values (like 800 → 1600 → 3200) so the numbers are e
 | `15-sd-button-noapps.pcapng` | Close Web Hub and quit the Stream Deck app. Press the Stream Deck button 3 times, then each other button once, in the order: left, right, middle, tilt L, tilt R, DPI, each side button front to back. Write down the order. |
 | `16-battery-idle.pcapng` | Web Hub open, don't touch anything for 60 s. Note the battery % Web Hub shows. |
 | `17-wired-dpi.pcapng` | Plug in the USB-C cable and repeat capture 02 over the cable. |
-| `18-sleep-wake.pcapng` | Leave the mouse until it sleeps (or turn it off), then wake it. |
+| `18-wired-polling.pcapng` | On the cable: polling 1000 → 2000 → 8000 → 1000 Hz, 5 s between each. |
+| `19-two-combos.pcapng` | Put two buttons on Ctrl+ key combinations, then restore both. |
+| `20-sleep-wake.pcapng` | Leave the mouse until it sleeps (or turn it off), then wake it. |
 
 The Stream Deck captures (14 and 15) matter most. They tell us whether the button sends a normal key, which is easy to use, or a Corsair-specific report that only their software reads. Nightdeck can listen for that report.
 

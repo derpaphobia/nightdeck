@@ -33,6 +33,12 @@ const NAMED: &[(&str, u8)] = &[
     ("Left", 0x50),
     ("Down", 0x51),
     ("Up", 0x52),
+    // Swedish/Finnish letters, where a Nordic layout has them: the mouse
+    // sends the key's position, and Windows turns it into the letter. After
+    // the US names, so a binding read back from the mouse shows those.
+    ("Å", 0x2f),
+    ("Ä", 0x34),
+    ("Ö", 0x33),
     ("Ctrl", 0xe0),
     ("Shift", 0xe1),
     ("Alt", 0xe2),
@@ -93,6 +99,14 @@ mod tests {
         assert_eq!(hid_usage("Space"), Some(0x2c));
         assert_eq!(hid_usage("Left"), Some(0x50));
         assert_eq!(hid_usage("MediaPlayPause"), None);
+    }
+
+    #[test]
+    fn nordic_letters_are_their_keys_positions() {
+        assert_eq!(hid_usage("Å"), Some(0x2f));
+        assert_eq!(hid_usage("Ä"), Some(0x34));
+        assert_eq!(hid_usage("Ö"), Some(0x33));
+        assert_eq!(key_name(0x2f), Some("["));
     }
 
     #[test]
