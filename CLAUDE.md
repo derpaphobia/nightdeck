@@ -52,9 +52,9 @@ GitHub Actions (`.github/workflows/build.yml`) builds Windows + Linux installers
 
 ## Open work (in priority order)
 
-1. **Two key combinations in one profile:** capture 19 (two buttons on Ctrl+ combinations, then restore) to see how `6eee` lists more than one. Until then Nightdeck sends one combination per profile and says so, and Stream Deck button combinations are typed by Nightdeck on release (no hold).
-2. ~~Visual redesign~~ done in 0.2.0 ("lit hardware", see docs/superpowers/specs/2026-11-25-lit-hardware-design.md). Next: the deck overlay in the same style.
-3. Effect speed/direction, Medium lift-off (assumed 3). ~~Wired mode~~ done in 0.2.3.
+1. **1.0** (milestone, issue #4): the deck overlay in the "lit hardware" style (#17), then a release candidate used for two weeks (#18).
+2. **To check on the mouse:** Horizon's "down" is `03` by elimination (docs/PROTOCOL.md); Watercolor's Random/Alternating isn't decoded.
+3. Sleep Time (prop `37`, ms) could become a setting once props `0d` and `0e` are understood.
 4. Later: Raw Input instead of global shortcuts for F13–F24 (issue #2), RawAccel integration (owner's idea), the extra Web Hub settings (motion sync, ripple control, motion-sense power saving).
 
 ## Conventions

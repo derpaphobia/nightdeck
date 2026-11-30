@@ -2,6 +2,13 @@
 
 What changed in each version of Nightdeck, newest first. Each version's section becomes the text of its GitHub release.
 
+## 0.2.7
+
+- **Key combinations:** any number of buttons can now have a Ctrl, Shift or Alt combination, on the mouse itself, the Stream Deck button included (so combinations can be held there too).
+- **Lighting:** speed (slow, medium, fast) for every moving effect, random or two alternating colours for colour shift and colour pulse, and the direction for Horizon.
+- **Lights off on battery** works now (Web Hub calls it Power saving).
+- **Asleep or switched off:** Nightdeck notices when the mouse sleeps, shows it, stops asking the mouse things in the meantime, and sends anything you changed as soon as it wakes. A polling change waits for it too.
+
 ## 0.2.6
 
 - **Firmware:** Settings shows the mouse's firmware version. If it's a version Nightdeck hasn't been tested with, a notice says so, and Nightdeck backs up the mouse's settings again when the firmware changes.

@@ -72,12 +72,12 @@
           <span class="err" title={app.save.message}>{app.save.message}</span>
         {/if}
       </p>
-      <p class="conn" class:off={!device || app.reconnecting}>
+      <p class="conn" class:off={!device || app.reconnecting || device.asleep}>
         <b aria-hidden="true"></b>
         {#if app.reconnecting}
           Reconnecting…
         {:else if device}
-          {device.name}, {CONNECTION[device.connection].toLowerCase()}
+          {device.name}, {CONNECTION[device.connection].toLowerCase()}{device.asleep ? ", asleep" : ""}
         {:else}
           Looking for the mouse
         {/if}

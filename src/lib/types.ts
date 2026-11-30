@@ -150,6 +150,8 @@ export interface DeviceInfo {
   firmwareTested: boolean;
   protocolReady: boolean;
   battery: { percent: number; charging: boolean } | null;
+  /** The receiver is there but the mouse is asleep or switched off. */
+  asleep: boolean;
   /** The polling rate right now (the receiver's, or the cable's). */
   pollingHz: number | null;
 }

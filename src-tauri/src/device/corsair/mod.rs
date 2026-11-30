@@ -66,6 +66,9 @@ fn firmware_version(value: u32) -> String {
 const P_DPI_STAGE: u8 = 0x4f;
 /// On the receiver (target 0).
 const P_POLLING: u8 = 0x01;
+/// On the receiver: is the mouse there? 2 = yes, 0 = asleep or off (capture
+/// 20; it also comes as an event on interface 2).
+const P_MOUSE_STATE: u8 = 0x36;
 
 const MODE_ONBOARD: u32 = 1;
 const MODE_HOST: u32 = 2;
@@ -273,6 +276,10 @@ impl Nightsword {
         light: Option<&Lighting>,
         buttons: Option<&BTreeMap<String, Binding>>,
     ) -> [Result<(), DeviceError>; 3] {
+        if !self.mouse_present() {
+            // Saved in Nightdeck; sent when the mouse wakes (lib.rs, device watcher).
+            return [Err(DeviceError::ProtocolPending), Err(DeviceError::ProtocolPending), Err(DeviceError::ProtocolPending)];
+        }
         self.check_slot();
         let perf = perf.filter(|p| self.performance_differs(p));
         let light = light.filter(|l| self.lighting_differs(l));
@@ -490,16 +497,18 @@ impl Backend for Nightsword {
 
     fn info(&mut self) -> DeviceInfo {
         let wired = self.link.is_wired();
+        let present = self.mouse_present();
         DeviceInfo {
             name: "Nightsword v2".into(),
             connection: self.connection(),
             vid: CORSAIR_VID,
             pid: if wired { MOUSE_PID } else { RECEIVER_PID },
-            firmware: self.firmware(),
-            firmware_tested: self.firmware().is_none_or(|f| TESTED_FIRMWARE.contains(&f.as_str())),
+            firmware: if present { self.firmware() } else { self.firmware.clone() },
+            firmware_tested: self.firmware.as_ref().is_none_or(|f| TESTED_FIRMWARE.contains(&f.as_str())),
             protocol_ready: true,
-            battery: self.read_battery(),
+            battery: if present { self.read_battery() } else { None },
             polling_hz: self.polling(),
+            asleep: !present,
         }
     }
 
@@ -578,7 +587,19 @@ impl Backend for Nightsword {
         .is_ok()
     }
 
+    /// Only the receiver can be asleep-or-not; on the cable the mouse is
+    /// either there or not plugged in. Unknown counts as there.
+    fn mouse_present(&mut self) -> bool {
+        if self.link.is_wired() {
+            return true;
+        }
+        !matches!(self.get(RECEIVER, P_MOUSE_STATE), Ok(0))
+    }
+
     fn dpi_stage(&mut self) -> Option<usize> {
+        if !self.mouse_present() {
+            return None;
+        }
         let stage = self.get(MOUSE, P_DPI_STAGE).ok()?;
         // What the mouse has is what a save would write: don't write it again.
         self.last_props.insert(P_DPI_STAGE, stage);
@@ -851,6 +872,32 @@ mod tests {
         let mut p = Profile::new("a".into(), "A".into());
         assert!(m.import(&mut p));
         assert!(p.lighting.off_on_battery);
+    }
+
+    #[test]
+    fn asleep_mouse_isnt_asked_anything() {
+        // Capture 20: the receiver's prop 36 is 0 while the mouse sleeps.
+        let state = fake::capture_16();
+        state.lock().unwrap().props.insert((0, 0x36), 0);
+        let mut m = mouse(&state);
+        assert!(!m.mouse_present());
+        assert_eq!(m.dpi_stage(), None);
+        let info = m.info();
+        assert!(info.asleep);
+        assert!(info.battery.is_none());
+        let p = Profile::new("a".into(), "A".into());
+        assert!(m.apply_profile(&p).iter().all(|r| matches!(r, Err(DeviceError::ProtocolPending))));
+        let s = state.lock().unwrap();
+        assert!(s.commands.iter().all(|(t, _)| *t == 0), "nothing sent to the mouse: {:?}", s.commands);
+    }
+
+    #[test]
+    fn awake_mouse_is_present() {
+        let state = fake::capture_16();
+        state.lock().unwrap().props.insert((0, 0x36), 2);
+        assert!(mouse(&state).mouse_present());
+        // A receiver that doesn't answer prop 36 counts as present, as before.
+        assert!(mouse(&fake::capture_16()).mouse_present());
     }
 
     #[test]

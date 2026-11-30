@@ -46,6 +46,8 @@ pub struct DeviceInfo {
     pub battery: Option<Battery>,
     /// The receiver's polling rate right now, in Hz.
     pub polling_hz: Option<u32>,
+    /// The receiver is there but the mouse is asleep or switched off.
+    pub asleep: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -101,6 +103,10 @@ pub trait Backend: Send {
     }
     /// Copies the mouse's current settings into `p`. Returns false if it can't.
     /// Copies only the button bindings on the mouse into `p`.
+    /// False while the mouse is asleep or switched off (the receiver says so).
+    fn mouse_present(&mut self) -> bool {
+        true
+    }
     /// The DPI stage the mouse is on (its DPI buttons change it), 0-based.
     fn dpi_stage(&mut self) -> Option<usize> {
         None

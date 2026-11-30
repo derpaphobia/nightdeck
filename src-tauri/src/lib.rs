@@ -446,6 +446,7 @@ const SWITCH_RETRY: Duration = Duration::from_secs(3);
 fn spawn_device_watcher(app: AppHandle) {
     std::thread::spawn(move || {
         let mut failed: Option<(Connection, Instant)> = None;
+        let mut present = true;
         loop {
             std::thread::sleep(Duration::from_secs(1));
             let state = app.state::<AppState>();
@@ -455,6 +456,21 @@ fn spawn_device_watcher(app: AppHandle) {
             // Busy sending or changing the polling rate: next time.
             let Some(mut dev) = state.device.try_lock() else { continue };
             let current = dev.connection();
+            if current == Connection::Receiver {
+                let now_present = dev.mouse_present();
+                if now_present != std::mem::replace(&mut present, now_present) {
+                    nlog!("device: mouse {}", if now_present { "woke up" } else { "asleep or off" });
+                    let info = dev.info();
+                    drop(dev);
+                    let _ = app.emit("device-changed", &info);
+                    if now_present {
+                        // Whatever was saved while it slept goes out now.
+                        let profile = state.store.lock().active().clone();
+                        apply_profile(&state, &profile);
+                    }
+                    continue;
+                }
+            }
             let wanted = {
                 let mut api = state.api.lock();
                 let _ = api.refresh_devices();
@@ -534,6 +550,10 @@ fn change_polling(app: &AppHandle, hz: u32, game: Option<&str>) -> Outcome {
     let force_mock = app.state::<AppState>().store.lock().settings.force_mock;
     let state = app.state::<AppState>();
     let mut dev = state.device.lock();
+    if !dev.mouse_present() {
+        // Asleep: setting the rate needs the mouse. Asked again next second.
+        return Outcome::Later;
+    }
     let mut now = dev.polling();
     if now.is_none() && dev.connection() != Connection::Simulated {
         // Maybe a stale USB handle: open the device again and read once more.

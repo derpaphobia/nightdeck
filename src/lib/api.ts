@@ -166,6 +166,7 @@ const mockDevice: DeviceInfo = {
   pid: 0,
   firmware: null,
   firmwareTested: true,
+  asleep: false,
   protocolReady: true,
   battery: { percent: 86, charging: false },
   pollingHz: 1000,

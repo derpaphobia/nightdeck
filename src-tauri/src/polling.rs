@@ -58,6 +58,9 @@ pub enum Outcome {
     Changed,
     /// Nothing was sent, e.g. the current rate couldn't be read.
     NotSent(String),
+    /// Nothing was sent because the mouse is asleep: try again next tick,
+    /// without counting it as a failure.
+    Later,
     /// Sent, but it failed partway or the mouse didn't come back.
     Failed(String),
 }
@@ -135,6 +138,10 @@ impl Tracker {
         }
         if matches!(o, Outcome::Unchanged | Outcome::Changed) {
             self.failure = None;
+            return false;
+        }
+        if *o == Outcome::Later {
+            self.last = None;
             return false;
         }
         let Some(hz) = self.last.take() else { return false };
@@ -361,6 +368,19 @@ mod tests {
         // The normal rate is changed by hand right after.
         assert_eq!(t.next(Receiver, 4000, 4000, secs(t0, 5)), None);
         assert_eq!(t.next(Receiver, 4000, 4000, secs(t0, 30)), Some(4000));
+    }
+
+    #[test]
+    fn asleep_mouse_waits_without_failing() {
+        use crate::device::Connection::Receiver;
+        let t0 = Instant::now();
+        let mut t = Tracker::default();
+        for s in 0..120 {
+            assert_eq!(t.next(Receiver, 1000, 8000, secs(t0, s)), Some(1000));
+            assert!(!t.outcome(&Outcome::Later, secs(t0, s)));
+        }
+        // Wakes: changed at once, no backoff left over.
+        assert_eq!(t.next(Receiver, 1000, 8000, secs(t0, 121)), Some(1000));
     }
 
     #[test]
