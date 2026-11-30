@@ -112,14 +112,14 @@ fn wanted(button: &str, label: &str, b: &Binding) -> Result<Wanted, String> {
 /// Whether the Stream Deck button's binding is written to the mouse, which
 /// then holds keys and the sniper DPI for as long as the button is held.
 /// Nightdeck runs the rest from the button's event when it's let go:
-/// Nightdeck's own actions, and keys the mouse can't type. Key combinations
-/// with Ctrl, Shift or Alt stay with Nightdeck too, because the mouse holds
-/// only one per profile (see `refused_combos`) and the other buttons get it.
+/// Nightdeck's own actions, keys the mouse can't type, and a modifier on its
+/// own (how the mouse stores that isn't known).
 pub fn stream_deck_on_mouse(b: &Binding) -> bool {
     match b {
         Binding::Default | Binding::OpenDeck | Binding::NextProfile | Binding::Action { .. } => false,
         Binding::Hotkey { keys } => {
-            keys.len() == 1 && keys.iter().all(|k| hid_usage(k).is_some_and(|u| !(0xe0..=0xe7).contains(&u)))
+            let usages: Option<Vec<u8>> = keys.iter().map(|k| hid_usage(k)).collect();
+            usages.is_some_and(|u| u.last().is_some_and(|last| !(0xe0..=0xe7).contains(last)))
         }
         Binding::Disabled
         | Binding::Mouse { .. }
@@ -134,29 +134,9 @@ fn is_combo(a: &OnboardAction) -> bool {
     matches!(a, OnboardAction::Keys { modifiers, .. } if !modifiers.is_empty())
 }
 
-/// The file ids the profile list holds for profile number `slot`.
-fn listed_files(list: &[u8], slot: u32) -> Vec<u16> {
-    let (mut i, mut n) = (0, 0);
-    while i + 4 <= list.len() && !(list[i] == 0 && list[i + 1] == 0) {
-        let count = u16::from_le_bytes([list[i + 2], list[i + 3]]) as usize;
-        if n == slot {
-            return list
-                .get(i + 4..i + 4 + 2 * count)
-                .unwrap_or_default()
-                .chunks_exact(2)
-                .map(|c| u16::from_le_bytes([c[0], c[1]]))
-                .collect();
-        }
-        i += 4 + 2 * count;
-        n += 1;
-    }
-    Vec::new()
-}
-
-/// The profile list with the active profile's file list set to `combo` (the
-/// action file of its one key combination, if any). See the 6eee note in the
-/// design doc.
-fn with_combo(list: &[u8], slot: u32, combo: Option<u16>) -> Vec<u8> {
+/// The profile list with the active profile's file list set to `combos`: the
+/// action files of all its key combinations (capture 19, PROTOCOL.md `6eee`).
+fn with_combos(list: &[u8], slot: u32, combos: &[u16]) -> Vec<u8> {
     let mut out = Vec::new();
     let (mut i, mut n) = (0, 0);
     while i + 4 <= list.len() {
@@ -166,7 +146,7 @@ fn with_combo(list: &[u8], slot: u32, combo: Option<u16>) -> Vec<u8> {
         let count = u16::from_le_bytes([list[i + 2], list[i + 3]]) as usize;
         out.extend_from_slice(&list[i..i + 2]);
         if n == slot {
-            let ids: Vec<u8> = combo.iter().flat_map(|c| c.to_le_bytes()).collect();
+            let ids: Vec<u8> = combos.iter().flat_map(|c| c.to_le_bytes()).collect();
             out.extend_from_slice(&((ids.len() / 2) as u16).to_le_bytes());
             out.extend_from_slice(&ids);
         } else {
@@ -191,23 +171,10 @@ pub fn apply<T: Transport>(
     let entries = parse_buttons(&buttons_file);
     let (mut buttons, mut flags) = (buttons_file.clone(), flags_file.clone());
     let mut used: Option<BTreeSet<u16>> = None;
-    let mut combo: Option<u16> = None;
-    let mut refused_combos: Vec<&str> = Vec::new();
+    let mut combos: Vec<u16> = Vec::new();
     let mut problems = Vec::new();
     let mut deletes = Vec::new();
     let mut wrote = false;
-
-    // A key combination that's already on the mouse (and listed) keeps its
-    // place, so moving one never leaves two combinations with one listed.
-    let listed = listed_files(&list_file, tree.slot);
-    let keep: Option<u8> = BUTTON_IDS.iter().find_map(|(name, id, label)| {
-        let e = entries.iter().find(|e| e.button == *id && listed.contains(&e.action))?;
-        let b = bindings.get(*name).unwrap_or(&Binding::Default);
-        match wanted(name, label, b) {
-            Ok(Wanted::Action(a)) if is_combo(&a) => Some(e.button),
-            _ => None,
-        }
-    });
 
     for (name, id, label) in BUTTON_IDS {
         let binding = bindings.get(name).unwrap_or(&Binding::Default);
@@ -228,10 +195,6 @@ pub fn apply<T: Transport>(
             }
             Ok(Wanted::Action(a)) => a,
         };
-        if is_combo(&action) && (combo.is_some() || keep.is_some_and(|k| k != id)) {
-            refused_combos.push(label);
-            continue;
-        }
         let file_id = match entry {
             Some(e) => e.action,
             None => {
@@ -245,7 +208,7 @@ pub fn apply<T: Transport>(
             }
         };
         if is_combo(&action) {
-            combo = Some(file_id);
+            combos.push(file_id);
         }
         let current = match entry {
             Some(_) => read_file(link, file_id).ok().and_then(|f| parse_action(&f)),
@@ -261,7 +224,7 @@ pub fn apply<T: Transport>(
         }
     }
 
-    let list = with_combo(&list_file, tree.slot, combo);
+    let list = with_combos(&list_file, tree.slot, &combos);
     for (file_id, new, old) in [
         (F_PROFILE_LIST, &list, &list_file),
         (tree.header.flags, &flags, &flags_file),
@@ -282,13 +245,6 @@ pub fn apply<T: Transport>(
         delete_file(link, d)?;
     }
 
-    if !refused_combos.is_empty() {
-        let verb = if refused_combos.len() == 1 { "wasn't" } else { "weren't" };
-        problems.push(format!(
-            "Only one button can use a key combination with Ctrl, Shift or Alt for now. {} {verb} sent.",
-            refused_combos.join(", ")
-        ));
-    }
     Ok(problems)
 }
 
@@ -345,7 +301,7 @@ mod tests {
 
     use super::super::{fake, Nightsword};
     use super::*;
-    use crate::device::{Backend, DeviceError};
+    use crate::device::Backend;
     use crate::profiles::{Binding, Profile};
 
     /// Capture 16's mouse after Nightdeck's first apply: the Stream Deck
@@ -502,15 +458,13 @@ mod tests {
     }
 
     #[test]
-    fn stream_deck_button_combinations_stay_with_nightdeck() {
-        // The one combination slot belongs to the other buttons.
+    fn stream_deck_button_combinations_go_on_the_mouse_too() {
         let state = fresh();
         let b = binds(&[("streamDeck", hotkey(&["Ctrl", "Q"])), ("profile", hotkey(&["Ctrl", "B"]))]);
-        let problems = mouse(&state).apply_buttons(&b);
-        assert!(problems.is_ok());
+        mouse(&state).apply_buttons(&b).unwrap();
         let s = state.lock().unwrap();
-        assert_eq!(s.files[&0x6d6d], fake::hex("6e 07 01 00 00 00 00 00 01 73"));
-        assert!(!stream_deck_on_mouse(&hotkey(&["Ctrl", "Q"])));
+        assert_eq!(s.files[&0x6d6d], fake::hex("6e 07 01 00 00 00 00 00 02 e0 14"));
+        assert!(stream_deck_on_mouse(&hotkey(&["Ctrl", "Q"])));
         assert!(!stream_deck_on_mouse(&hotkey(&["MediaPlayPause"])));
         assert!(stream_deck_on_mouse(&hotkey(&["Å"])));
         assert!(!stream_deck_on_mouse(&hotkey(&["Shift"])));
@@ -542,15 +496,17 @@ mod tests {
     }
 
     #[test]
-    fn second_modifier_combo_is_refused() {
-        let state = fresh();
-        let b = binds(&[("profile", hotkey(&["Ctrl", "B"])), ("dpiUp", hotkey(&["Ctrl", "C"]))]);
-        let r = mouse(&state).apply_buttons(&b);
-        let Err(DeviceError::Protocol(msg)) = r else { panic!("{r:?}") };
-        assert!(msg.contains("DPI up"), "{msg}");
+    fn two_combos_are_both_listed_like_web_hub() {
+        // Capture 19: Ctrl+A on the front side button, Ctrl+B on the back one,
+        // in onboard profile 0 (header 6d60).
+        let state = fake::capture_16();
+        state.lock().unwrap().props.insert((1, 0x6e), 0);
+        let b = binds(&[("forward", hotkey(&["Ctrl", "A"])), ("back", hotkey(&["Ctrl", "B"]))]);
+        mouse(&state).apply_buttons(&b).unwrap();
         let s = state.lock().unwrap();
-        assert_eq!(s.files[&0x6d6a], fake::hex("6e 07 01 00 00 00 00 00 02 e0 05"));
-        assert_eq!(s.files[&0x6d6b], fake::hex("6e 07 04 01 00 00 00 00 01"));
+        assert_eq!(s.files[&0x6d73], fake::hex("6e 07 01 00 00 00 00 00 02 e0 04"));
+        assert_eq!(s.files[&0x6d74], fake::hex("6e 07 01 00 00 00 00 00 02 e0 05"));
+        assert_eq!(s.files[&0x6eee], fake::hex("60 6d 02 00 73 6d 74 6d 69 6d 00 00"));
     }
 
     #[test]
@@ -604,19 +560,15 @@ mod tests {
     }
 
     #[test]
-    fn combo_already_on_mouse_keeps_its_place() {
-        // DPI up already has Ctrl+C on the mouse. Giving the profile button
-        // (lower id) Ctrl+B must not leave two combinations with one listed.
+    fn removing_one_of_two_combos_keeps_the_other_listed() {
         let state = fresh();
+        let both = binds(&[("profile", hotkey(&["Ctrl", "B"])), ("dpiUp", hotkey(&["Ctrl", "C"]))]);
+        mouse(&state).apply_buttons(&both).unwrap();
+        assert_eq!(state.lock().unwrap().files[&0x6eee], fake::hex("60 6d 00 00 69 6d 02 00 6a 6d 6b 6d"));
         mouse(&state).apply_buttons(&binds(&[("dpiUp", hotkey(&["Ctrl", "C"]))])).unwrap();
-        let b = binds(&[("dpiUp", hotkey(&["Ctrl", "C"])), ("profile", hotkey(&["Ctrl", "B"]))]);
-        let r = mouse(&state).apply_buttons(&b);
-        let Err(DeviceError::Protocol(msg)) = r else { panic!("{r:?}") };
-        assert!(msg.contains("Profile button"), "{msg}");
         let s = state.lock().unwrap();
-        assert_eq!(s.files[&0x6d6b], fake::hex("6e 07 01 00 00 00 00 00 02 e0 06"));
-        assert_eq!(s.files[&0x6d6a], fake::hex("6e 07 04 01 00 00 00 00 08"));
         assert_eq!(s.files[&0x6eee], fake::hex("60 6d 00 00 69 6d 01 00 6b 6d"));
+        assert_eq!(s.files[&0x6d6a], fake::hex("6e 07 04 01 00 00 00 00 08"));
     }
 
     #[test]

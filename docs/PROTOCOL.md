@@ -83,6 +83,11 @@ Device → host:
 | `0f` | Battery, per mille (730 = 73.0 %). Also pushed as an event |
 | `10` | Battery state (2 seen while running on battery) |
 | `11` / `12` | VID / PID |
+| `06` | Lift-off: `02` low, `03` medium, `04` high (capture 23) |
+| `0b` | **Power Saving** (lights off on battery): 0 off, 1 on (capture 22) |
+| `0d` | 1 before and after turning on Web Hub's Sleep Time; meaning **unverified** |
+| `0e` | 900000 (15 min) by default; meaning **unverified**, perhaps the idle time before power saving |
+| `37` | Sleep Time in ms: Web Hub's "1 min" wrote 60000 (capture 22) |
 | `13` | Firmware version `00 [major] [minor] [patch]`. Capture 01: mouse `00 08 01 21` = 8.1.33, receiver (target 0) `00 08 01 23` = 8.1.35. The mouse was updated to 8.4.46 on 2026-11-30 |
 | `4f` | Current DPI stage (0-based) |
 | `01` (target 0) | Polling rate: 1 = 125, 2 = 250, 3 = 500, 4 = 1000, 5 = 2000, 6 = 4000, 7 = 8000 Hz (1, 3, 4, 5 seen in capture 16). Web Hub sets mouse host mode, receiver host mode, then this. The receiver answers OK, drops off USB and comes back ~5 s later with both sessions gone. Capture 06 missed the command because it was filtered by device address |
@@ -95,7 +100,7 @@ File ids are **not fixed**: they hang off the active onboard profile. Resolve th
 
 | Resource | Contents |
 |---|---|
-| `6eee` | Onboard profile list. One entry per profile: `[header id u16] [count u16]` then `count` file ids. Seen: `60 6d 00 00 69 6d 00 00` (profiles `6d60`, `6d69`). With a key combination (Ctrl+B) on a button of profile `6d69` it became `60 6d 00 00 69 6d 01 00 6a 6d`, and went back on the next remap. Two combinations at once: **not captured yet** |
+| `6eee` | Onboard profile list. One entry per profile: `[header id u16] [count u16]` then `count` file ids. Seen: `60 6d 00 00 69 6d 00 00` (profiles `6d60`, `6d69`). With a key combination (Ctrl+B) on a button of profile `6d69` it became `60 6d 00 00 69 6d 01 00 6a 6d`, and went back on the next remap. With two (capture 19: Ctrl+A on the front side button, Ctrl+B on the back, profile `6d60`): `60 6d 02 00 73 6d 74 6d 69 6d 00 00`. So the list holds **every** key-combination action file of the profile. Web Hub's "Reset to default" deletes them (`0c`) and writes the list back with count 0 |
 | Header (`6d60`, `6d69`) | `1e f1 [u32 unix time] [buttons file] [DPI file] 00 00 [lighting index] [flags file] …zeros… [name length u16 at byte 30] [name]`. Web Hub rewrites the time after every change |
 | DPI file (`6d62`, `6d72`) | DPI and stage colours, see below |
 | Lighting index (`6d63`, `6d6f`) | `69 6c [count u16]`, then per entry `08 00 [effect file id]`. Profile 0: `69 6c 01 00 08 00 6e 6d`. Profile `6d69` (made by Web Hub) had `69 6c 00 00`, no effect file at all; Nightdeck then creates one with a new id and writes the index in profile 0's shape |
@@ -121,7 +126,14 @@ Profile `6d60` uses `6d61`/`6d62`/`6d63`/`6d64` and actions `6d65`–`6d68`; pro
 
 ### `6d6e`: lighting effect
 
-`[effect u16 LE] …params… [colours] 03 00 01 02` (the last four bytes are the three LED zones).
+`[effect u16 LE] [colour mode] [speed] [direction] 00 [colour count] [count × ff B G R] 03 00 01 02` (the last four bytes are the three LED zones). Decoded from capture 21 (2026-11-30):
+
+- **Colour mode:** `02` = Random, `01` = Alternating (the colours follow), `01` with one colour for Static. Watercolor uses `03` with its overlay colour; its Random/Alternating wasn't recorded.
+- **Speed:** `03` slow, `04` medium, `05` fast.
+- **Direction** (Horizon): `02` up, `04` right (Web Hub's default), `05` left (capture 21; Web Hub showed Right when Horizon was chosen, then left, right, up). Down wasn't recorded (the capture ended): `03` by elimination, **unverified**.
+- **Colours:** Web Hub's colour 2 comes first, colour 1 second (capture 22: colour 1 set to red changed the second entry).
+
+Example, Color pulse, Alternating, fast: `4f ad 01 05 00 00 02 ff ff 4b 3c ff 00 26 ff 03 00 01 02`.
 
 | Effect | Bytes |
 |---|---|
@@ -132,7 +144,11 @@ Profile `6d60` uses `6d61`/`6d62`/`6d63`/`6d64` and actions `6d65`–`6d68`; pro
 | Watercolor | `22 00 03 03 00 00 01 ff B G R 03 00 01 02` |
 | Horizon | `65 00 02 04 04 00 00 03 00 01 02` |
 
-Speed and direction are probably in the bytes after the effect id. **Unverified.**
+Web Hub sometimes also writes a second effect file and lists both in the lighting index (`69 6c 02 00 08 00 73 6d 08 00 6e 6d`, capture 21 at 30 s), with zones `03 02 00 01`; probably a per-zone effect. Nightdeck only uses one.
+
+## Mouse asleep or switched off
+
+The receiver says when the mouse comes and goes, as an event on interface 2: `00 00 00 01 36 00 [state]`, prop `36` on the receiver: `00` = the mouse is asleep or off, `02` = it's there (capture 20: asleep after a minute untouched, awake when moved, then switched off and on). The mouse doesn't answer commands while it's away; the receiver still does.
 
 ## Buttons
 

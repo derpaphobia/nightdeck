@@ -24,11 +24,6 @@
   ];
 
   const NIGHTDECK_KINDS: Binding["type"][] = ["nextProfile", "openDeck", "action"];
-  const isCombo = (b: Binding | undefined) =>
-    b?.type === "hotkey" && b.keys.some((k) => ["Ctrl", "Shift", "Alt", "Meta"].includes(k)) && b.keys.length > 1;
-  const otherCombo = $derived(
-    Object.entries(profile.buttons).some(([id, b]) => id !== def.id && id !== "streamDeck" && isCombo(b)),
-  );
 
   function fresh(type: Binding["type"]): Binding {
     switch (type) {
@@ -98,11 +93,6 @@
           </select>
         {:else if binding.type === "hotkey"}
           <KeyCapture keys={binding.keys} onchange={(keys) => set({ type: "hotkey", keys })} />
-          {#if def.id === "streamDeck" && binding.keys.length > 1}
-            <p class="hint">Nightdeck types key combinations on this button when you let go, so they can't be held. A single key is held for as long as you hold the button.</p>
-          {:else if otherCombo && def.id !== "streamDeck"}
-            <p class="hint">Only one button per profile can use Ctrl, Shift or Alt for now. Single keys work on every button.</p>
-          {/if}
         {:else if binding.type === "dpiShift"}
           <label class="row">
             <input
