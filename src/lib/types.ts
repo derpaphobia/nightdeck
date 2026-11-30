@@ -122,6 +122,14 @@ export interface Store {
 
 export type Connection = "simulated" | "receiver" | "cable" | "bluetooth";
 
+/** A copy of the files on the mouse (src-tauri/src/backup.rs). */
+export interface BackupInfo {
+  file: string;
+  /** e.g. "2026-11-30 14:05:09Z" */
+  made: string;
+  files: number;
+}
+
 export interface DeviceInfo {
   name: string;
   connection: Connection;

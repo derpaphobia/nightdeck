@@ -21,6 +21,7 @@ GitHub Actions (`.github/workflows/build.yml`) builds Windows + Linux installers
 - `src-tauri/src/lib.rs`: Tauri commands, tray, deck window, global shortcut, per-app profile watcher, startup
 - `src-tauri/src/device/corsair/`: **the mouse protocol**. `transport.rs` sessions per target, `files.rs` file ops and the active onboard profile, `codec.rs` pure encoders/decoders, `buttons.rs` remaps, `fake.rs` a pretend mouse for tests
 - `src-tauri/src/polling.rs`: polling rate follows running games, with backoff (issue #1); `remote_keys.rs`: F13–F21 for Nightdeck actions, F24 for the Stream Deck button on the cable
+- `src-tauri/src/backup.rs`: copies of the mouse's files (`mouse-backup-<date>.json` next to `nightdeck.json`), made on first connect and before every restore; Settings → Mouse backup restores one
 - `src-tauri/src/log.rs`: `nightdeck.log` next to `nightdeck.json` (polling, reconnects, switches, failed sends). Read it first when the owner reports a problem
 - `src-tauri/src/device/lab.rs`: raw HID tools and the Stream Deck button trigger
 - `src-tauri/src/profiles.rs`: data model, saved as `nightdeck.json` in the OS config dir

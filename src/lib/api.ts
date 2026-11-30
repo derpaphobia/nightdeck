@@ -5,6 +5,7 @@
 import type {
   Action,
   ApplyReport,
+  BackupInfo,
   DeviceInfo,
   HidInterface,
   HidReport,
@@ -60,6 +61,9 @@ export const api = {
   recentApps: () => call<string[]>("recent_apps"),
   linkApp: (profileId: string, exe: string) => call<Store>("link_app", { profileId, exe }),
   unlinkApp: (profileId: string, exe: string) => call<Store>("unlink_app", { profileId, exe }),
+  mouseBackups: () => call<BackupInfo[]>("mouse_backups"),
+  backUpMouse: () => call<BackupInfo>("back_up_mouse"),
+  restoreMouse: (file: string) => call<number>("restore_mouse", { file }),
 };
 
 // ---------------------------------------------------------------------------
@@ -165,6 +169,11 @@ async function mock(cmd: string, a: Record<string, unknown>): Promise<unknown> {
   switch (cmd) {
     case "get_snapshot":
       return { store: clone(mockStore), device: mockDevice, configPath: "(browser preview, saved in localStorage)" };
+    case "mouse_backups":
+      return [];
+    case "back_up_mouse":
+    case "restore_mouse":
+      throw new Error("No mouse is connected.");
     case "save_profile": {
       const p = a.profile as Profile;
       mockStore.profiles = mockStore.profiles.map((x) => (x.id === p.id ? clone(p) : x));

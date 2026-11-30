@@ -1,4 +1,5 @@
 mod actions;
+mod backup;
 mod deck_focus;
 mod device;
 mod foreground;
@@ -341,6 +342,69 @@ fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> 
     Ok(())
 }
 
+// ---------- Mouse backups (#10) ----------
+
+fn backup_dir(state: &AppState) -> PathBuf {
+    state.store_path.parent().map(|p| p.to_path_buf()).unwrap_or_default()
+}
+
+/// Copies every file of the mouse's onboard profiles into a backup file.
+fn make_backup(state: &AppState) -> Res<backup::BackupInfo> {
+    let mut dev = state.device.lock();
+    let conn = dev.connection();
+    if conn == Connection::Simulated {
+        return Err("No mouse is connected.".into());
+    }
+    let files = dev.backup().map_err(|e| format!("Couldn't read the mouse's settings: {e}"))?;
+    drop(dev);
+    let b = backup::MouseBackup::new(log::now(), format!("{conn:?}"), &files);
+    let info = backup::save(&backup_dir(state), &b)?;
+    nlog!("backup: {} files to {}", info.files, info.file);
+    Ok(info)
+}
+
+/// The first time Nightdeck sees a mouse, before it writes anything to it.
+fn ensure_backup(state: &AppState) {
+    if !backup::list(&backup_dir(state)).is_empty() {
+        return;
+    }
+    if let Err(e) = make_backup(state) {
+        nlog!("backup failed: {e}");
+    }
+}
+
+#[tauri::command(async)]
+fn mouse_backups(state: State<AppState>) -> Vec<backup::BackupInfo> {
+    backup::list(&backup_dir(&state))
+}
+
+#[tauri::command(async)]
+fn back_up_mouse(state: State<AppState>) -> Res<backup::BackupInfo> {
+    make_backup(&state)
+}
+
+/// Puts the mouse back the way the backup `file` has it. The mouse as it is
+/// now is backed up first, and the active profile then takes what's on the
+/// mouse, so Nightdeck doesn't write its own settings straight back over it.
+#[tauri::command(async)]
+fn restore_mouse(app: AppHandle, state: State<AppState>, file: String) -> Res<usize> {
+    let files = backup::load(&backup_dir(&state), &file)?.files()?;
+    make_backup(&state)?;
+    let written = state.device.lock().restore(&files).map_err(err)?;
+    nlog!("restore: {written} files from {file}");
+    let mut profile = state.store.lock().active().clone();
+    if state.device.lock().import(&mut profile) {
+        let mut store = state.store.lock();
+        if let Some(slot) = store.profiles.iter_mut().find(|p| p.id == profile.id) {
+            *slot = profile;
+        }
+        save(&state, &store)?;
+        drop(store);
+        let _ = app.emit("store-changed", ());
+    }
+    Ok(written)
+}
+
 /// What the device watcher found. Called by the UI every few seconds.
 #[tauri::command(async)]
 fn refresh_device(state: State<AppState>) -> DeviceInfo {
@@ -410,6 +474,7 @@ fn spawn_device_watcher(app: AppHandle) {
             drop(dev);
             let _ = app.emit("device-changed", &info);
             if now != Connection::Simulated && current == Connection::Simulated {
+                ensure_backup(&state);
                 import_from_mouse(&app);
             }
             if now != Connection::Simulated {
@@ -920,6 +985,7 @@ pub fn run() {
                     let real = found.connection() != Connection::Simulated;
                     *state.device.lock() = found;
                     if real {
+                        ensure_backup(&state);
                         import_from_mouse(&h);
                         let active = state.store.lock().active().clone();
                         apply_profile(&state, &active);
@@ -986,6 +1052,9 @@ pub fn run() {
             recent_apps,
             link_app,
             unlink_app,
+            mouse_backups,
+            back_up_mouse,
+            restore_mouse,
         ])
         .build(tauri::generate_context!())
         .expect("error while starting Nightdeck")

@@ -498,6 +498,47 @@ impl Backend for Nightsword {
         let _ = self.set(RECEIVER, P_MODE, MODE_ONBOARD);
     }
 
+    fn backup(&mut self) -> Result<BTreeMap<u16, Vec<u8>>, DeviceError> {
+        Ok(self.with_host_mode(|me| {
+            let list = me.read_file(files::F_PROFILE_LIST)?;
+            let ids = files::used_ids(&mut me.link, &list)?;
+            ids.into_iter().map(|id| Ok((id, me.read_file(id)?))).collect()
+        })?)
+    }
+
+    /// Content files first, then the profile list, then the headers, so the
+    /// mouse never points at a file that isn't back yet. Files that already
+    /// match aren't written (every write goes to flash).
+    fn restore(&mut self, backup: &BTreeMap<u16, Vec<u8>>) -> Result<usize, DeviceError> {
+        let list = backup
+            .get(&files::F_PROFILE_LIST)
+            .ok_or_else(|| DeviceError::Protocol("This backup has no profile list, so it can't be restored.".into()))?;
+        let headers = codec::parse_profile_list(list);
+        if headers.is_empty() || headers.iter().any(|h| !backup.contains_key(h)) {
+            return Err(DeviceError::Protocol("This backup is missing a profile, so it can't be restored.".into()));
+        }
+        let rank = |id: &u16| match id {
+            &files::F_PROFILE_LIST => 1,
+            id if headers.contains(id) => 2,
+            _ => 0,
+        };
+        let mut order: Vec<(&u16, &Vec<u8>)> = backup.iter().filter(|(_, data)| !data.is_empty()).collect();
+        order.sort_by_key(|(id, _)| (rank(id), **id));
+        let written = self.with_host_mode(|me| {
+            let mut n = 0;
+            for (id, data) in order {
+                if me.read_file(*id).ok().as_ref() != Some(data) {
+                    me.write_file(*id, data)?;
+                    n += 1;
+                }
+            }
+            Ok(n)
+        });
+        // Whatever happened, what Nightdeck remembered may be wrong now.
+        self.forget();
+        Ok(written?)
+    }
+
     fn import_buttons(&mut self, p: &mut Profile) -> bool {
         self.with_host_mode(|me| {
             let tree = me.refresh_tree()?;
@@ -643,6 +684,56 @@ mod tests {
         // The change lands in profile 0's files, not the remembered profile 1's.
         let s = state.lock().unwrap();
         assert_eq!(s.writes.last().map(|(id, _)| *id), Some(0x6d60));
+    }
+
+    #[test]
+    fn backup_reads_every_file_of_both_profiles() {
+        let state = fake::capture_16();
+        let files = mouse(&state).backup().unwrap();
+        let expected = state.lock().unwrap().files.clone();
+        // Every file the fake mouse has is in some profile, so all are backed
+        // up. Extra ones are listed but missing from the fake (read as empty).
+        for (id, data) in &expected {
+            assert_eq!(files.get(id), Some(data), "{id:04x}");
+        }
+        for (id, data) in &files {
+            assert!(expected.contains_key(id) || data.is_empty(), "{id:04x}");
+        }
+        assert!(state.lock().unwrap().writes.is_empty());
+    }
+
+    #[test]
+    fn restore_writes_only_what_changed_headers_last() {
+        let state = fake::capture_16();
+        let mut m = mouse(&state);
+        let backup = m.backup().unwrap();
+        let mut p = Profile::new("a".into(), "A".into());
+        p.performance.dpi_stages[0].dpi = 1600;
+        p.buttons.insert("profile".into(), Binding::Hotkey { keys: vec!["B".into()] });
+        assert!(m.apply_profile(&p).iter().all(|r| r.is_ok()));
+        let changed: std::collections::BTreeSet<u16> = state.lock().unwrap().writes.iter().map(|(id, _)| *id).collect();
+        state.lock().unwrap().writes.clear();
+
+        let written = m.restore(&backup).unwrap();
+        let s = state.lock().unwrap();
+        let ids: Vec<u16> = s.writes.iter().map(|(id, _)| *id).collect();
+        assert_eq!(written, ids.len());
+        assert!(ids.iter().all(|id| changed.contains(id)), "{ids:04x?} not in {changed:04x?}");
+        assert_eq!(ids.last(), Some(&0x6d69), "header last");
+        for (id, data) in &backup {
+            if !data.is_empty() {
+                assert_eq!(s.files.get(id), Some(data), "{id:04x} restored");
+            }
+        }
+    }
+
+    #[test]
+    fn restore_refuses_a_backup_without_its_profiles() {
+        let state = fake::capture_16();
+        let mut backup = mouse(&state).backup().unwrap();
+        backup.remove(&0x6d69);
+        assert!(mouse(&state).restore(&backup).is_err());
+        assert!(state.lock().unwrap().writes.is_empty());
     }
 
     #[test]

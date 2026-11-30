@@ -37,6 +37,11 @@ pub fn write(msg: &str) {
     }
 }
 
+/// The time now, as the log writes it (`2026-11-30 14:05:09Z`).
+pub fn now() -> String {
+    utc(SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0))
+}
+
 /// `2026-11-30 14:05:09Z` for seconds since the epoch.
 fn utc(secs: u64) -> String {
     let (days, rem) = ((secs / 86_400) as i64, secs % 86_400);

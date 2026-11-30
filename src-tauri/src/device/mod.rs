@@ -108,6 +108,15 @@ pub trait Backend: Send {
     fn import(&mut self, _p: &mut Profile) -> bool {
         false
     }
+    /// Every file of the mouse's onboard profiles, for a backup.
+    fn backup(&mut self) -> Result<BTreeMap<u16, Vec<u8>>, DeviceError> {
+        Err(DeviceError::ProtocolPending)
+    }
+    /// Writes back the files of a backup that differ from the mouse's.
+    /// Returns how many were written.
+    fn restore(&mut self, _files: &BTreeMap<u16, Vec<u8>>) -> Result<usize, DeviceError> {
+        Err(DeviceError::ProtocolPending)
+    }
 }
 
 /// Picks the real mouse if one is plugged in, otherwise the simulated one.
