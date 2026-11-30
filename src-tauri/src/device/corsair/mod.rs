@@ -263,6 +263,7 @@ impl Nightsword {
         if perf.is_none() && light.is_none() && buttons.is_none() {
             return parts;
         }
+        let (started, before, cached) = (Instant::now(), self.link.sent(), self.tree.is_some());
         let session = self.with_host_mode(|me| {
             let tree = me.tree_in()?;
             if let Some(p) = perf {
@@ -282,6 +283,19 @@ impl Nightsword {
             }
             Ok(())
         });
+        let after = self.link.sent();
+        let what: Vec<&str> = [(perf.is_some(), "performance"), (light.is_some(), "lighting"), (buttons.is_some(), "buttons")]
+            .into_iter()
+            .filter_map(|(sent, name)| sent.then_some(name))
+            .collect();
+        crate::log::nlog!(
+            "save: {} in {} ms of host mode, {} commands, {} reads{}",
+            what.join(" + "),
+            started.elapsed().as_millis(),
+            after.0 - before.0,
+            after.1 - before.1,
+            if cached { "" } else { " (files read first)" }
+        );
         if let Err(e) = session {
             // Couldn't start (or end) the session: report it on every part
             // that didn't fail by itself, and read everything next time.

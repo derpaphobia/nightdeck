@@ -64,11 +64,13 @@ pub struct Link<T: Transport> {
     sessions: [Option<u8>; 2],
     wired: bool,
     size: usize,
+    /// Commands sent and, of those, file reads (`08`), for the log.
+    sent: (u32, u32),
 }
 
 impl<T: Transport> Link<T> {
     pub fn new(t: T) -> Self {
-        Self { t, sessions: [None, None], wired: false, size: RECEIVER_REPORT }
+        Self { t, sessions: [None, None], wired: false, size: RECEIVER_REPORT, sent: (0, 0) }
     }
 
     /// The mouse on its cable: receiver and mouse commands both go to it.
@@ -78,6 +80,11 @@ impl<T: Transport> Link<T> {
 
     pub fn is_wired(&self) -> bool {
         self.wired
+    }
+
+    /// Commands sent so far, and how many were file reads.
+    pub fn sent(&self) -> (u32, u32) {
+        self.sent
     }
 
     /// File bytes in one read reply, after `[target] 00 [session] 08 [status]`.
@@ -147,6 +154,10 @@ impl<T: Transport> Link<T> {
     }
 
     fn send(&mut self, target: u8, session: u8, cmd: u8, args: &[u8]) -> Result<Vec<u8>, Proto> {
+        self.sent.0 += 1;
+        if cmd == 0x08 {
+            self.sent.1 += 1;
+        }
         let mut out = vec![0u8; self.size + 1]; // byte 0 is the (absent) report id
         out[1] = target;
         out[2] = 0x01;
