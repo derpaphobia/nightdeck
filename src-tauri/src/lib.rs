@@ -69,8 +69,10 @@ fn apply_profile(state: &AppState, p: &Profile) -> ApplyReport {
         || reopen_device(state),
     );
     for (what, r) in [("performance", &performance), ("lighting", &lighting), ("buttons", &buttons)] {
-        if let Err(e) = r {
-            nlog!("apply {}: {what} failed: {e}", p.name);
+        match r {
+            // Pending (e.g. on the cable) is expected, not a failure.
+            Ok(()) | Err(device::DeviceError::ProtocolPending) => {}
+            Err(e) => nlog!("apply {}: {what} failed: {e}", p.name),
         }
     }
     ApplyReport { performance: performance.into(), lighting: lighting.into(), buttons: buttons.into() }
@@ -407,10 +409,10 @@ fn spawn_device_watcher(app: AppHandle) {
             let info = dev.info();
             drop(dev);
             let _ = app.emit("device-changed", &info);
-            if now != Connection::Simulated {
-                if current == Connection::Simulated {
-                    import_from_mouse(&app);
-                }
+            if now != Connection::Simulated && current == Connection::Simulated {
+                import_from_mouse(&app);
+            }
+            if now == Connection::Receiver {
                 // Changes made over the cable go out now that the mouse is on
                 // the receiver; unchanged files aren't written again.
                 let profile = state.store.lock().active().clone();
