@@ -182,6 +182,9 @@ pub fn spawn_polling_watcher(app: AppHandle, change: fn(&AppHandle, u32, Option<
             }
         };
         let mut tracker = Tracker::default();
+        // The rate last answered with Later: asked again every second while
+        // the mouse sleeps, but logged once (it filled the log on 2026-12-01).
+        let mut waiting: Option<u32> = None;
         loop {
             let procs = running(&mut sys);
             let state = app.state::<crate::AppState>();
@@ -192,9 +195,20 @@ pub fn spawn_polling_watcher(app: AppHandle, change: fn(&AppHandle, u32, Option<
             };
             let conn = state.device.lock().connection();
             if let Some(hz) = tracker.next(conn, want, normal, Instant::now()) {
-                nlog!("polling: want {hz} Hz ({}) on {conn:?}", game.as_deref().unwrap_or("normal rate"));
+                let quiet = waiting == Some(hz);
+                if !quiet {
+                    nlog!("polling: want {hz} Hz ({}) on {conn:?}", game.as_deref().unwrap_or("normal rate"));
+                }
                 let outcome = change(&app, hz, game.as_deref());
-                nlog!("polling: {outcome:?}");
+                if outcome == Outcome::Later {
+                    if !quiet {
+                        nlog!("polling: Later (the mouse is asleep; asking every second)");
+                    }
+                    waiting = Some(hz);
+                } else {
+                    nlog!("polling: {outcome:?}");
+                    waiting = None;
+                }
                 let gave_up = tracker.outcome(&outcome, Instant::now());
                 if let Outcome::NotSent(e) | Outcome::Failed(e) = outcome {
                     let msg = if gave_up {

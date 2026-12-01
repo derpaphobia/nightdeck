@@ -34,6 +34,10 @@ pub enum Proto {
     Status { cmd: u8, arg: u8, status: u8 },
     #[error("the mouse sent a {0} Nightdeck doesn't understand")]
     Malformed(&'static str),
+    /// Seen 2026-12-01 after the mouse reset itself: one "Default Profile 1"
+    /// and an empty `6eee`. Nightdeck doesn't guess the header from there.
+    #[error("the mouse has no list of onboard profiles, so it looks reset to factory settings. Restore a backup in Settings → Mouse backup. If it won't connect without the cable, pair it with the receiver again")]
+    NoProfileList,
 }
 
 /// Report size through the receiver.

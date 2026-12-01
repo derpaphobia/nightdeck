@@ -623,6 +623,15 @@ impl Backend for Nightsword {
         !matches!(self.get(RECEIVER, P_MOUSE_STATE), Ok(0))
     }
 
+    /// Unknown doesn't count here: the receiver must say the mouse is there,
+    /// and the mouse must answer a read of its own.
+    fn mouse_answers(&mut self) -> bool {
+        if !self.link.is_wired() && !matches!(self.get(RECEIVER, P_MOUSE_STATE), Ok(s) if s != 0) {
+            return false;
+        }
+        self.get(MOUSE, files::P_ACTIVE_PROFILE).is_ok()
+    }
+
     fn dpi_stage(&mut self) -> Option<usize> {
         if !self.mouse_present() {
             return None;
@@ -933,6 +942,16 @@ mod tests {
         assert!(m.apply_profile(&p).iter().all(|r| matches!(r, Err(DeviceError::ProtocolPending))));
         let s = state.lock().unwrap();
         assert!(s.commands.iter().all(|(t, _)| *t == 0), "nothing sent to the mouse: {:?}", s.commands);
+    }
+
+    #[test]
+    fn mouse_answers_only_when_the_receiver_says_its_there() {
+        let state = fake::capture_16();
+        state.lock().unwrap().props.insert((0, 0x36), 0);
+        assert!(!mouse(&state).mouse_answers());
+        assert!(state.lock().unwrap().commands.iter().all(|(t, _)| *t == 0), "the mouse wasn't asked");
+        state.lock().unwrap().props.insert((0, 0x36), 2);
+        assert!(mouse(&state).mouse_answers());
     }
 
     #[test]

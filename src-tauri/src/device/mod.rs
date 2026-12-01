@@ -107,6 +107,12 @@ pub trait Backend: Send {
     fn mouse_present(&mut self) -> bool {
         true
     }
+    /// Stricter than `mouse_present`: the mouse itself answered just now.
+    /// After the receiver resets it's back on USB seconds before the mouse
+    /// has found it again, and nothing may be sent to the mouse in between.
+    fn mouse_answers(&mut self) -> bool {
+        true
+    }
     /// The DPI stage the mouse is on (its DPI buttons change it), 0-based.
     fn dpi_stage(&mut self) -> Option<usize> {
         None

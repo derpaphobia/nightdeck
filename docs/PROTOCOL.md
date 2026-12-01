@@ -151,6 +151,8 @@ Web Hub sometimes also writes a second effect file and lists both in the lightin
 
 The receiver says when the mouse comes and goes, as an event on interface 2: `00 00 00 01 36 00 [state]`, prop `36` on the receiver: `00` = the mouse is asleep or off, `02` = it's there (capture 20: asleep after a minute untouched, awake when moved, then switched off and on). The mouse doesn't answer commands while it's away; the receiver still does.
 
+After a receiver reset (polling change) the receiver is back on USB about 2 s later, but the mouse takes longer to find it. On 2026-12-01 a save went out in that gap: 6 reads, then no answer, and the mouse stayed away from the receiver until it was plugged in by cable. It came back **reset to factory settings**: `6eee` read as empty (in host mode), one profile `6d60` named "Default Profile 1" with a zero timestamp, a rainbow lighting file at `6d69`, and the Stream Deck button on Ctrl+Alt+F12 again. The reset also **cleared the pairing**: the mouse had to be paired with the receiver again before it worked wirelessly. Nightdeck now waits for the receiver's prop `36` to be non-zero and the mouse to answer a read before it sends anything after a reset, and treats an empty `6eee` as "reset, restore a backup" without writing anything.
+
 ## Buttons
 
 Button ids: `05` = front side button (captures 11/12), `07` = profile, `08` = DPI up, `09` = DPI down, `0a` = Stream Deck button. `00` = left, `01` = right, `02` = wheel click, `03` = wheel tilt left, `04` = wheel tilt right, `06` = back side button (`01`–`04` and `06` confirmed on the mouse 2026-11-24 by binding each to a letter).

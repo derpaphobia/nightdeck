@@ -85,8 +85,20 @@ fn main() {
     println!("host mode reply status {:02x}", m[4]);
     let slot = send(t, 0x02, &[0x6e], &mut session);
     println!("prop 6e reply: {}", hex(&slot[..9]));
+    let mode = send(t, 0x02, &[0x03], &mut session);
+    println!("prop 03 (mode) reply: {}", hex(&mode[..9]));
     let list = read(0x6eee, &mut session);
     println!("6eee: {}", hex(&list));
+    if list.is_empty() {
+        // No list to follow: read the ids profiles usually have, to tell an
+        // emptied list apart from a mouse that returns nothing at all.
+        for id in 0x6d60u16..=0x6d80 {
+            let f = read(id, &mut session);
+            if !f.is_empty() {
+                println!("{id:04x}: {}", hex(&f));
+            }
+        }
+    }
     let mut i = 0;
     while i + 4 <= list.len() {
         let id = u16::from_le_bytes([list[i], list[i + 1]]);

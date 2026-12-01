@@ -458,6 +458,10 @@ fn spawn_device_watcher(app: AppHandle) {
             let current = dev.connection();
             if current == Connection::Receiver {
                 let now_present = dev.mouse_present();
+                if now_present && !present && !dev.mouse_answers() {
+                    // On the receiver again but not answering yet: next second.
+                    continue;
+                }
                 if now_present != std::mem::replace(&mut present, now_present) {
                     nlog!("device: mouse {}", if now_present { "woke up" } else { "asleep or off" });
                     let info = dev.info();
@@ -630,10 +634,35 @@ fn change_polling(app: &AppHandle, hz: u32, game: Option<&str>) -> Outcome {
     if !ok {
         return Outcome::Failed("The mouse didn't come back after changing the polling rate.".into());
     }
-    let profile = state.store.lock().active().clone();
-    apply_profile(&state, &profile);
+    // The receiver is back on USB seconds before the mouse has found it
+    // again. On 2026-12-01 a save sent into that gap was cut off, and the
+    // mouse came back reset to factory settings. So nothing is sent until
+    // the mouse answers by itself; if it doesn't, the device watcher sends
+    // the profile when it wakes.
+    let deadline = Instant::now() + MOUSE_RELINK;
+    let mut dev = state.device.lock();
+    let linked = loop {
+        if dev.mouse_answers() {
+            break true;
+        }
+        if Instant::now() >= deadline {
+            break false;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    };
+    drop(dev);
+    nlog!("polling: mouse {}", if linked { "answers again" } else { "hasn't answered yet; its settings wait until it does" });
+    if linked {
+        // Let the link settle before host mode.
+        std::thread::sleep(Duration::from_millis(500));
+        let profile = state.store.lock().active().clone();
+        apply_profile(&state, &profile);
+    }
     Outcome::Changed
 }
+
+/// How long the mouse may take to find the receiver again after a reset.
+const MOUSE_RELINK: Duration = Duration::from_secs(15);
 
 /// A Windows notification from Nightdeck.
 fn notify(app: &AppHandle, body: &str) {

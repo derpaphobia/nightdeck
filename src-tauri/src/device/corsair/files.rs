@@ -122,7 +122,11 @@ impl ProfileTree {
             Err(Proto::Status { .. }) => 0,
             Err(e) => return Err(e),
         };
-        let list = parse_profile_list(&read_file(link, F_PROFILE_LIST)?);
+        let file = read_file(link, F_PROFILE_LIST)?;
+        if file.is_empty() {
+            return Err(Proto::NoProfileList);
+        }
+        let list = parse_profile_list(&file);
         let header_id = *list.get(slot as usize).or(list.first()).ok_or(Proto::Malformed("profile list"))?;
         let header = parse_header(&read_file(link, header_id)?).ok_or(Proto::Malformed("profile header"))?;
         let light_effect = light_effect_file(&read_file(link, header.light_index)?);
@@ -170,6 +174,17 @@ mod tests {
         let mut link = Link::new(fake::transport(&state));
         let tree = ProfileTree::resolve(&mut link).unwrap();
         assert_eq!((tree.header_id, tree.light_effect), (0x6d60, Some(0x6d6e)));
+    }
+
+    #[test]
+    fn factory_reset_mouse_has_no_profile_list() {
+        // Read from the owner's mouse on 2026-12-01: empty 6eee, while 6d60
+        // ("Default Profile 1") was there. Nothing is guessed or written.
+        let state = fake::capture_16();
+        state.lock().unwrap().props.insert((1, 0x03), 2);
+        state.lock().unwrap().files.insert(F_PROFILE_LIST, vec![]);
+        let mut link = Link::new(fake::transport(&state));
+        assert!(matches!(ProfileTree::resolve(&mut link), Err(Proto::NoProfileList)));
     }
 
     #[test]
