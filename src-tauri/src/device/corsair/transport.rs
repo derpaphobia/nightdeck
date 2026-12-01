@@ -12,6 +12,7 @@
 //! that size, so the rest of the code doesn't need to know how the mouse is
 //! connected.
 
+use std::collections::VecDeque;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const RECEIVER: u8 = 0x00;
@@ -70,11 +71,22 @@ pub struct Link<T: Transport> {
     size: usize,
     /// Commands sent and, of those, file reads (`08`), for the log.
     sent: (u32, u32),
+    /// The last `HISTORY` commands and what came back, logged when the mouse
+    /// drops out (it died at League match starts on 2026-12-01, cause unknown).
+    recent: VecDeque<String>,
 }
+
+/// About 15 s of the background checks (four commands a second).
+const HISTORY: usize = 60;
 
 impl<T: Transport> Link<T> {
     pub fn new(t: T) -> Self {
-        Self { t, sessions: [None, None], wired: false, size: RECEIVER_REPORT, sent: (0, 0) }
+        Self { t, sessions: [None, None], wired: false, size: RECEIVER_REPORT, sent: (0, 0), recent: VecDeque::new() }
+    }
+
+    /// The last commands sent, oldest first, one line each.
+    pub fn recent(&self) -> Vec<String> {
+        self.recent.iter().cloned().collect()
     }
 
     /// The mouse on its cable: receiver and mouse commands both go to it.
@@ -158,6 +170,20 @@ impl<T: Transport> Link<T> {
     }
 
     fn send(&mut self, target: u8, session: u8, cmd: u8, args: &[u8]) -> Result<Vec<u8>, Proto> {
+        let at = crate::log::clock();
+        let result = self.exchange(target, session, cmd, args);
+        let answer = match &result {
+            Ok(r) => format!("ok {}", hex(&r[5..r.len().min(9)])),
+            Err(e) => e.to_string(),
+        };
+        if self.recent.len() == HISTORY {
+            self.recent.pop_front();
+        }
+        self.recent.push_back(format!("{at} {target:02x} {session:02x} {cmd:02x} {} -> {answer}", hex(&args[..args.len().min(6)])));
+        result
+    }
+
+    fn exchange(&mut self, target: u8, session: u8, cmd: u8, args: &[u8]) -> Result<Vec<u8>, Proto> {
         self.sent.0 += 1;
         if cmd == 0x08 {
             self.sent.1 += 1;
@@ -184,6 +210,10 @@ impl<T: Transport> Link<T> {
         }
         Err(Proto::Timeout)
     }
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect::<Vec<_>>().join(" ")
 }
 
 fn nonce() -> [u8; 4] {

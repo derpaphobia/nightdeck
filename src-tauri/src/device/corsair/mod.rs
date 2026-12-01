@@ -623,6 +623,10 @@ impl Backend for Nightsword {
         !matches!(self.get(RECEIVER, P_MOUSE_STATE), Ok(0))
     }
 
+    fn recent_commands(&self) -> Vec<String> {
+        self.link.recent()
+    }
+
     /// Unknown doesn't count here: the receiver must say the mouse is there,
     /// and the mouse must answer a read of its own.
     fn mouse_answers(&mut self) -> bool {

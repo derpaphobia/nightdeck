@@ -85,6 +85,10 @@ fn main() {
     println!("host mode reply status {:02x}", m[4]);
     let slot = send(t, 0x02, &[0x6e], &mut session);
     println!("prop 6e reply: {}", hex(&slot[..9]));
+    for (prop, name) in [(0x0fu8, "battery, per mille"), (0x10, "battery state"), (0x13, "firmware")] {
+        let r = send(t, 0x02, &[prop], &mut session);
+        println!("prop {prop:02x} ({name}): status {:02x}, value {}", r[4], u32::from_le_bytes([r[5], r[6], r[7], r[8]]));
+    }
     let mode = send(t, 0x02, &[0x03], &mut session);
     println!("prop 03 (mode) reply: {}", hex(&mode[..9]));
     let list = read(0x6eee, &mut session);

@@ -78,14 +78,34 @@ fn apply_profile(state: &AppState, p: &Profile) -> ApplyReport {
         || state.device.lock().apply_profile(p),
         || reopen_device(state),
     );
+    let mut failed = false;
     for (what, r) in [("performance", &performance), ("lighting", &lighting), ("buttons", &buttons)] {
         match r {
             // Pending (e.g. on the cable) is expected, not a failure.
             Ok(()) | Err(device::DeviceError::ProtocolPending) => {}
-            Err(e) => nlog!("apply {}: {what} failed: {e}", p.name),
+            Err(e) => {
+                nlog!("apply {}: {what} failed: {e}", p.name);
+                failed = true;
+            }
         }
     }
+    if failed {
+        log_recent(&**state.device.lock(), "the failed save");
+    }
     ApplyReport { performance: performance.into(), lighting: lighting.into(), buttons: buttons.into() }
+}
+
+/// Writes the device's last commands to the log, oldest first:
+/// `time target session command args -> answer`.
+fn log_recent(dev: &dyn Backend, why: &str) {
+    let lines = dev.recent_commands();
+    if lines.is_empty() {
+        return;
+    }
+    nlog!("last {} commands before {why}:", lines.len());
+    for l in lines {
+        nlog!("  {l}");
+    }
 }
 
 type Sent = [Result<(), device::DeviceError>; 3];
@@ -485,6 +505,9 @@ fn spawn_device_watcher(app: AppHandle) {
                 }
                 if now_present != std::mem::replace(&mut present, now_present) {
                     nlog!("device: mouse {}", if now_present { "woke up" } else { "asleep or off" });
+                    if !now_present {
+                        log_recent(&**dev, "the mouse went away");
+                    }
                     let info = dev.info();
                     drop(dev);
                     let _ = app.emit("device-changed", &info);

@@ -113,6 +113,10 @@ pub trait Backend: Send {
     fn mouse_answers(&mut self) -> bool {
         true
     }
+    /// The last commands sent to the device, one line each, for the log.
+    fn recent_commands(&self) -> Vec<String> {
+        Vec::new()
+    }
     /// The DPI stage the mouse is on (its DPI buttons change it), 0-based.
     fn dpi_stage(&mut self) -> Option<usize> {
         None

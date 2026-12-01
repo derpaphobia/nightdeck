@@ -42,6 +42,14 @@ pub fn now() -> String {
     utc(SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0))
 }
 
+/// The time of day in UTC to the millisecond (`14:05:09.123`), for the
+/// command history that is logged when the mouse drops out.
+pub fn clock() -> String {
+    let ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let secs = ms / 1000;
+    format!("{:02}:{:02}:{:02}.{:03}", secs / 3600 % 24, secs / 60 % 60, secs % 60, ms % 1000)
+}
+
 /// `2026-11-30 14:05:09Z` for seconds since the epoch.
 fn utc(secs: u64) -> String {
     let (days, rem) = ((secs / 86_400) as i64, secs % 86_400);
