@@ -91,7 +91,7 @@ Device → host:
 | `d7` | **Motion sense power saving**: lights off while the mouse moves, 0/1 (capture 25) |
 | `13` | Firmware version `00 [major] [minor] [patch]`. Capture 01: mouse `00 08 01 21` = 8.1.33, receiver (target 0) `00 08 01 23` = 8.1.35. The mouse was updated to 8.4.46 on 2026-11-30 |
 | `4f` | Current DPI stage (0-based) |
-| `01` (target 0) | Polling rate: 1 = 125, 2 = 250, 3 = 500, 4 = 1000, 5 = 2000, 6 = 4000, 7 = 8000 Hz (1, 3, 4, 5 seen in capture 16). Web Hub sets mouse host mode, receiver host mode, then this. The receiver answers OK, drops off USB and comes back ~5 s later with both sessions gone. Capture 06 missed the command because it was filtered by device address |
+| `01` (target 0) | Polling rate: 1 = 125, 2 = 250, 3 = 500, 4 = 1000, 5 = 2000, 6 = 4000, 7 = 8000 Hz (1, 3, 4, 5 seen in capture 16). Web Hub sets mouse host mode, receiver host mode, then this. The receiver answers OK, drops off USB and comes back ~5 s later with both sessions gone. Sometimes it drops off before its answer is read ("The device is not connected", 2026-12-01, 1000 → 8000 Hz) and the rate has still changed, so Nightdeck reads it back instead of trusting the answer. Capture 06 missed the command because it was filtered by device address |
 | `6e` | Active onboard profile, 0-based index into file `6eee` (read 0 on 2026-11-20, 1 on 2026-11-22). **Very likely**; not seen changing in a capture |
 | `36` (target 0) | Link state, pushed as an event (2 = mouse connected) |
 

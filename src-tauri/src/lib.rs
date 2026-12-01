@@ -584,8 +584,15 @@ fn change_polling(app: &AppHandle, hz: u32, game: Option<&str>) -> Outcome {
             None => format!("Polling back to {hz} Hz. The mouse pauses {pause}."),
         });
     }
-    if let Err(e) = dev.set_polling(hz) {
-        return Outcome::Failed(format!("Couldn't change the polling rate: {e}."));
+    match dev.set_polling(hz) {
+        Ok(()) => {}
+        // The receiver can drop off USB before its answer is read (seen
+        // 2026-12-01: "The device is not connected", yet it had 8000 Hz
+        // afterwards). The rate is read back once it's here again.
+        Err(device::DeviceError::Hid(e)) if real => {
+            nlog!("polling: no answer ({e}); checking whether it went through");
+        }
+        Err(e) => return Outcome::Failed(format!("Couldn't change the polling rate: {e}.")),
     }
     if !real {
         return Outcome::Changed;
@@ -633,6 +640,9 @@ fn change_polling(app: &AppHandle, hz: u32, game: Option<&str>) -> Outcome {
     let _ = app.emit("device-changed", &info);
     if !ok {
         return Outcome::Failed("The mouse didn't come back after changing the polling rate.".into());
+    }
+    if let Some(now) = after.filter(|&now| now != hz) {
+        return Outcome::Failed(format!("The polling rate didn't change: it's still {now} Hz."));
     }
     // The receiver is back on USB seconds before the mouse has found it
     // again. On 2026-12-01 a save sent into that gap was cut off, and the
