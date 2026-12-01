@@ -1,6 +1,6 @@
 [package]
 name = "nightdeck"
-version = "0.2.11"
+version = "0.2.12"
 description = "Settings and Stream Deck overlay for the Corsair Nightsword v2"
 license = "GPL-3.0-or-later"
 edition = "2021"
