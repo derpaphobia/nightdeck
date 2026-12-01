@@ -36,6 +36,8 @@ struct AppState {
     store_path: PathBuf,
     api: Arc<Mutex<HidApi>>,
     device: Mutex<Box<dyn Backend>>,
+    /// No saves to the mouse right after a polling change (device::SETTLE).
+    hold: Mutex<device::WriteHold>,
     listener: Mutex<Option<lab::Reader>>,
     trigger: Mutex<Option<lab::Reader>>,
     /// Programs that were recently in front, newest first.
@@ -65,6 +67,13 @@ struct ApplyReport {
 }
 
 fn apply_profile(state: &AppState, p: &Profile) -> ApplyReport {
+    if state.hold.lock().defer(Instant::now()) {
+        // Right after a polling change: the device watcher sends the active
+        // profile when the mouse has settled.
+        nlog!("apply {}: held until the mouse has settled after the polling change", p.name);
+        let pending = || SendStatus::from(Err(device::DeviceError::ProtocolPending));
+        return ApplyReport { performance: pending(), lighting: pending(), buttons: pending() };
+    }
     let [performance, lighting, buttons] = with_reconnect(
         || state.device.lock().apply_profile(p),
         || reopen_device(state),
@@ -455,6 +464,18 @@ fn spawn_device_watcher(app: AppHandle) {
             }
             // Busy sending or changing the polling rate: next time.
             let Some(mut dev) = state.device.try_lock() else { continue };
+            if state.hold.lock().due(Instant::now()) {
+                if dev.mouse_answers() {
+                    drop(dev);
+                    nlog!("device: mouse settled after the polling change, sending the profile");
+                    let profile = state.store.lock().active().clone();
+                    apply_profile(&state, &profile);
+                    let _ = app.emit("store-changed", ());
+                } else {
+                    state.hold.lock().retry();
+                }
+                continue;
+            }
             let current = dev.connection();
             if current == Connection::Receiver {
                 let now_present = dev.mouse_present();
@@ -526,6 +547,10 @@ fn spawn_dpi_stage_follower(app: AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(DPI_STAGE_CHECK);
         let state = app.state::<AppState>();
+        // Settling after a polling change: leave the mouse alone.
+        if state.hold.lock().held(Instant::now()) {
+            continue;
+        }
         // Busy saving or reconnecting: try again next time.
         let Some(mut dev) = state.device.try_lock() else { continue };
         if dev.connection() == Connection::Simulated {
@@ -583,6 +608,10 @@ fn change_polling(app: &AppHandle, hz: u32, game: Option<&str>) -> Outcome {
             Some(name) => format!("Polling {hz} Hz for {name}. The mouse pauses {pause}."),
             None => format!("Polling back to {hz} Hz. The mouse pauses {pause}."),
         });
+    }
+    if real {
+        // From here until the mouse has settled, nothing is saved to it.
+        state.hold.lock().start(Instant::now());
     }
     match dev.set_polling(hz) {
         Ok(()) => {}
@@ -644,35 +673,11 @@ fn change_polling(app: &AppHandle, hz: u32, game: Option<&str>) -> Outcome {
     if let Some(now) = after.filter(|&now| now != hz) {
         return Outcome::Failed(format!("The polling rate didn't change: it's still {now} Hz."));
     }
-    // The receiver is back on USB seconds before the mouse has found it
-    // again. On 2026-12-01 a save sent into that gap was cut off, and the
-    // mouse came back reset to factory settings. So nothing is sent until
-    // the mouse answers by itself; if it doesn't, the device watcher sends
-    // the profile when it wakes.
-    let deadline = Instant::now() + MOUSE_RELINK;
-    let mut dev = state.device.lock();
-    let linked = loop {
-        if dev.mouse_answers() {
-            break true;
-        }
-        if Instant::now() >= deadline {
-            break false;
-        }
-        std::thread::sleep(Duration::from_millis(500));
-    };
-    drop(dev);
-    nlog!("polling: mouse {}", if linked { "answers again" } else { "hasn't answered yet; its settings wait until it does" });
-    if linked {
-        // Let the link settle before host mode.
-        std::thread::sleep(Duration::from_millis(500));
-        let profile = state.store.lock().active().clone();
-        apply_profile(&state, &profile);
-    }
+    // Nothing is sent to the mouse now: the device watcher sends the active
+    // profile once device::SETTLE is over (see WriteHold).
+    nlog!("polling: saves held for {} s while the mouse settles", device::SETTLE.as_secs());
     Outcome::Changed
 }
-
-/// How long the mouse may take to find the receiver again after a reset.
-const MOUSE_RELINK: Duration = Duration::from_secs(15);
 
 /// A Windows notification from Nightdeck.
 fn notify(app: &AppHandle, body: &str) {
@@ -1067,6 +1072,7 @@ pub fn run() {
                 store_path,
                 api: Arc::new(Mutex::new(api)),
                 device: Mutex::new(Box::new(device::mock::MockMouse::default())),
+                hold: Mutex::new(device::WriteHold::default()),
                 listener: Mutex::new(None),
                 trigger: Mutex::new(None),
                 recent_apps: Mutex::new(Vec::new()),

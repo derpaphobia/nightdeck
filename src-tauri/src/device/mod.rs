@@ -134,6 +134,59 @@ pub trait Backend: Send {
     }
 }
 
+/// How long nothing is saved to the mouse after a polling change. Twice on
+/// 2026-12-01 a save in the first seconds after the receiver reset was cut
+/// off and the mouse came back reset to factory settings and unpaired; once
+/// the mouse had even answered first. The profile is saved before the reset,
+/// so waiting costs nothing but a late re-send.
+pub const SETTLE: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Saves to the mouse are held back until `until`; one that came in
+/// meanwhile is sent afterwards.
+#[derive(Debug, Default)]
+pub struct WriteHold {
+    until: Option<std::time::Instant>,
+    deferred: bool,
+}
+
+impl WriteHold {
+    /// Nothing is saved before `now + SETTLE`. A save that was due anyway
+    /// (the profile after the reset) goes out afterwards.
+    pub fn start(&mut self, now: std::time::Instant) {
+        self.until = Some(now + SETTLE);
+        self.deferred = true;
+    }
+
+    /// True while the mouse is settling. Changes nothing.
+    pub fn held(&self, now: std::time::Instant) -> bool {
+        self.until.is_some_and(|t| now < t)
+    }
+
+    /// True while saves are held back; the save asked for is remembered.
+    pub fn defer(&mut self, now: std::time::Instant) -> bool {
+        let held = self.until.is_some_and(|t| now < t);
+        if held {
+            self.deferred = true;
+        }
+        held
+    }
+
+    /// True once, when the hold is over and something was held back.
+    pub fn due(&mut self, now: std::time::Instant) -> bool {
+        if self.until.is_some_and(|t| now < t) || !self.deferred {
+            return false;
+        }
+        self.until = None;
+        self.deferred = false;
+        true
+    }
+
+    /// The mouse didn't answer when the held save was due: try next time.
+    pub fn retry(&mut self) {
+        self.deferred = true;
+    }
+}
+
 /// Picks the real mouse if one is plugged in, otherwise the simulated one.
 pub fn detect(api: &hidapi::HidApi, force_mock: bool) -> Box<dyn Backend> {
     if !force_mock {
@@ -168,6 +221,30 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::*;
+
+    #[test]
+    fn saves_wait_for_the_mouse_to_settle() {
+        let t0 = Instant::now();
+        let mut h = WriteHold::default();
+        assert!(!h.defer(t0), "no hold before any polling change");
+        assert!(!h.due(t0));
+        h.start(t0);
+        assert!(h.defer(t0 + Duration::from_secs(1)));
+        assert!(!h.due(t0 + Duration::from_secs(29)));
+        assert!(h.due(t0 + SETTLE), "the held save goes out once");
+        assert!(!h.due(t0 + SETTLE + Duration::from_secs(1)));
+        assert!(!h.defer(t0 + SETTLE + Duration::from_secs(1)), "saves go straight out again");
+    }
+
+    #[test]
+    fn held_save_is_retried_while_the_mouse_is_away() {
+        let t0 = Instant::now();
+        let mut h = WriteHold::default();
+        h.start(t0);
+        assert!(h.due(t0 + SETTLE));
+        h.retry();
+        assert!(h.due(t0 + SETTLE + Duration::from_secs(1)));
+    }
 
     #[test]
     fn reconnect_gives_up() {
