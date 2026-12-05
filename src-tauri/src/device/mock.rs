@@ -22,7 +22,7 @@ impl Backend for MockMouse {
         Connection::Simulated
     }
 
-    fn info(&mut self) -> DeviceInfo {
+    fn info(&mut self, _ask_mouse: bool) -> DeviceInfo {
         // Drains slowly so the battery readout has something to show.
         let drained = (self.started.elapsed().as_secs() / 600) as u8;
         DeviceInfo {
@@ -36,6 +36,7 @@ impl Backend for MockMouse {
             battery: Some(Battery { percent: 86u8.saturating_sub(drained), charging: false }),
             polling_hz: Some(self.polling),
             asleep: false,
+            factory_reset: false,
         }
     }
 

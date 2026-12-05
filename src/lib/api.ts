@@ -173,6 +173,7 @@ const mockDevice: DeviceInfo = {
   protocolReady: true,
   battery: { percent: 86, charging: false },
   pollingHz: 1000,
+  factoryReset: false,
 };
 
 const sent: ApplyReport = { performance: { status: "sent" }, lighting: { status: "sent" }, buttons: { status: "sent" } };

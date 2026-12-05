@@ -30,7 +30,7 @@
   async function loadBackups() {
     try {
       backups = await api.mouseBackups();
-      if (!backups.some((b) => b.file === chosen)) chosen = backups.at(-1)?.file ?? "";
+      if (!backups.some((b) => b.file === chosen)) chosen = backups.filter((b) => b.restorable).at(-1)?.file ?? "";
     } catch {
       backups = [];
     }
@@ -106,7 +106,11 @@
       {#if backups.length}
         <select aria-label="Backup" bind:value={chosen} disabled={busy}>
           {#each backups as b, i (b.file)}
-            <option value={b.file}>{when(b.made)}{i === backups.length - 1 ? " (before Nightdeck)" : ""}</option>
+            <option value={b.file} disabled={!b.restorable}
+              >{when(b.made)}{i === backups.length - 1 ? " (before Nightdeck)" : ""}{b.restorable
+                ? ""
+                : " (taken after a reset, can't be restored)"}</option
+            >
           {/each}
         </select>
       {:else}

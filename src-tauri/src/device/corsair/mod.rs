@@ -64,8 +64,10 @@ fn minutes_ms(m: u32) -> u32 {
 const P_BATTERY: u8 = 0x0f;
 const P_BATTERY_STATE: u8 = 0x10;
 const P_PID: u8 = 0x12;
-/// Firmware version: `00 [major] [minor] [patch]` (capture 01: `00 08 01 21`
-/// = 8.1.33 on the mouse, 8.1.35 on the receiver).
+/// Firmware version: `00 [major] [minor] [patch]` through the receiver
+/// (capture 01: `00 08 01 21` = 8.1.33 on the mouse, 8.1.35 on the
+/// receiver), `[major] [minor] [patch] 00` on the cable (2026-12-05:
+/// `08 04 2e 00` = 8.4.46).
 const P_FIRMWARE: u8 = 0x13;
 
 /// Firmware versions Nightdeck has been used with. Others get a notice.
@@ -73,7 +75,10 @@ pub const TESTED_FIRMWARE: [&str; 2] = ["8.1.33", "8.4.46"];
 
 /// `get(P_FIRMWARE)` as a version string.
 fn firmware_version(value: u32) -> String {
-    let [_, major, minor, patch] = value.to_le_bytes();
+    let [major, minor, patch] = match value.to_le_bytes() {
+        [0, major, minor, patch] => [major, minor, patch],
+        [major, minor, patch, _] => [major, minor, patch],
+    };
     format!("{major}.{minor}.{patch}")
 }
 const P_DPI_STAGE: u8 = 0x4f;
@@ -130,6 +135,9 @@ pub struct Nightsword {
     known: files::Known,
     /// The bindings last sent (as JSON), so unchanged buttons aren't sent again.
     last_buttons: Option<String>,
+    /// The last look at the profile list found it empty: the mouse reset
+    /// itself to factory settings (docs/PROTOCOL.md).
+    factory_reset: bool,
 }
 impl Nightsword {
     /// The mouse on its cable if it's plugged in (it then talks over the
@@ -186,6 +194,7 @@ impl Nightsword {
             tree: None,
             known: files::Known::default(),
             last_buttons: None,
+            factory_reset: false,
         }
     }
 
@@ -217,7 +226,9 @@ impl Nightsword {
     /// Finds the active onboard profile's files. If the mouse switched
     /// profiles since last time, what was cached belongs to the other one.
     fn refresh_tree(&mut self) -> Result<ProfileTree, Proto> {
-        let tree = ProfileTree::resolve(&mut self.link)?;
+        let tree = ProfileTree::resolve(&mut self.link);
+        self.factory_reset = matches!(tree, Err(Proto::NoProfileList));
+        let tree = tree?;
         if self.tree.as_ref() != Some(&tree) {
             self.forget();
             self.tree = Some(tree.clone());
@@ -522,20 +533,27 @@ impl Backend for Nightsword {
         }
     }
 
-    fn info(&mut self) -> DeviceInfo {
+    fn info(&mut self, ask_mouse: bool) -> DeviceInfo {
         let wired = self.link.is_wired();
         let present = self.mouse_present();
+        let battery = match (present, ask_mouse) {
+            (false, _) => None,
+            (true, true) => self.read_battery(),
+            // Quiet: the last reading, however old.
+            (true, false) => self.battery.as_ref().and_then(|(_, b)| b.clone()),
+        };
         DeviceInfo {
             name: "Nightsword v2".into(),
             connection: self.connection(),
             vid: CORSAIR_VID,
             pid: if wired { MOUSE_PID } else { RECEIVER_PID },
-            firmware: if present { self.firmware() } else { self.firmware.clone() },
+            firmware: if present && ask_mouse { self.firmware() } else { self.firmware.clone() },
             firmware_tested: self.firmware.as_ref().is_none_or(|f| TESTED_FIRMWARE.contains(&f.as_str())),
             protocol_ready: true,
-            battery: if present { self.read_battery() } else { None },
+            battery,
             polling_hz: self.polling(),
             asleep: !present,
+            factory_reset: self.factory_reset,
         }
     }
 
@@ -568,6 +586,12 @@ impl Backend for Nightsword {
     fn backup(&mut self) -> Result<BTreeMap<u16, Vec<u8>>, DeviceError> {
         Ok(self.with_host_mode(|me| {
             let list = me.read_file(files::F_PROFILE_LIST)?;
+            // A copy of a reset mouse can't be restored, and would only
+            // push the good backups down the list.
+            me.factory_reset = list.is_empty();
+            if list.is_empty() {
+                return Err(Proto::NoProfileList);
+            }
             let ids = files::used_ids(&mut me.link, &list)?;
             ids.into_iter().map(|id| Ok((id, me.read_file(id)?))).collect()
         })?)
@@ -625,6 +649,10 @@ impl Backend for Nightsword {
 
     fn recent_commands(&self) -> Vec<String> {
         self.link.recent()
+    }
+
+    fn looks_reset(&self) -> bool {
+        self.factory_reset
     }
 
     /// Unknown doesn't count here: the receiver must say the mouse is there,
@@ -906,14 +934,20 @@ mod tests {
     }
 
     #[test]
+    fn firmware_version_on_the_cable() {
+        // nightdeck.log 2026-12-05 20:34:51, on the cable: 02 13 -> 08 04 2e 00.
+        assert_eq!(firmware_version(u32::from_le_bytes([0x08, 0x04, 0x2e, 0x00])), "8.4.46");
+    }
+
+    #[test]
     fn untested_firmware_is_flagged() {
         let state = fake::capture_16();
         state.lock().unwrap().props.insert((1, 0x13), u32::from_le_bytes([0x00, 0x08, 0x04, 0x2e]));
-        let info = mouse(&state).info();
+        let info = mouse(&state).info(true);
         assert_eq!(info.firmware.as_deref(), Some("8.4.46"));
         assert!(info.firmware_tested);
         state.lock().unwrap().props.insert((1, 0x13), u32::from_le_bytes([0x00, 0x09, 0x00, 0x01]));
-        let info = mouse(&state).info();
+        let info = mouse(&state).info(true);
         assert_eq!(info.firmware.as_deref(), Some("9.0.1"));
         assert!(!info.firmware_tested);
     }
@@ -939,13 +973,48 @@ mod tests {
         let mut m = mouse(&state);
         assert!(!m.mouse_present());
         assert_eq!(m.dpi_stage(), None);
-        let info = m.info();
+        let info = m.info(true);
         assert!(info.asleep);
         assert!(info.battery.is_none());
         let p = Profile::new("a".into(), "A".into());
         assert!(m.apply_profile(&p).iter().all(|r| matches!(r, Err(DeviceError::ProtocolPending))));
         let s = state.lock().unwrap();
         assert!(s.commands.iter().all(|(t, _)| *t == 0), "nothing sent to the mouse: {:?}", s.commands);
+    }
+
+    #[test]
+    fn quiet_info_asks_the_mouse_nothing() {
+        // While no window is open the battery isn't read (2026-12-05: the
+        // mouse reset itself mid-game with only reads going to it).
+        let state = fake::capture_16();
+        let mut m = mouse(&state);
+        let _ = m.info(false);
+        let s = state.lock().unwrap();
+        assert!(s.commands.iter().all(|(t, _)| *t == 0), "nothing to the mouse: {:?}", s.commands);
+    }
+
+    #[test]
+    fn quiet_info_keeps_the_last_battery_reading() {
+        let state = fake::capture_16();
+        state.lock().unwrap().props.insert((1, 0x0f), 930);
+        let mut m = mouse(&state);
+        assert_eq!(m.info(true).battery.map(|b| b.percent), Some(93));
+        assert_eq!(m.info(false).battery.map(|b| b.percent), Some(93));
+    }
+
+    #[test]
+    fn factory_reset_mouse_is_flagged_and_not_backed_up() {
+        // 2026-12-01 and 2026-12-05: after the mouse reset itself, 6eee read
+        // as empty on the cable.
+        let state = fake::capture_16();
+        state.lock().unwrap().files.insert(files::F_PROFILE_LIST, vec![]);
+        let mut m = mouse(&state);
+        assert!(!m.looks_reset());
+        let p = Profile::new("a".into(), "A".into());
+        assert!(m.apply_profile(&p).iter().all(|r| r.is_err()));
+        assert!(m.looks_reset());
+        assert!(m.info(false).factory_reset);
+        assert!(m.backup().is_err(), "a copy of a reset mouse is useless");
     }
 
     #[test]

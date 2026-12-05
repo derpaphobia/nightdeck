@@ -2,6 +2,7 @@
   import Cluster from "./components/Cluster.svelte";
   import MouseDiagram from "./components/MouseDiagram.svelte";
   import ProfileSwitcher from "./components/ProfileSwitcher.svelte";
+  import ResetNotice from "./components/ResetNotice.svelte";
   import { inTauri } from "./lib/api";
   import { app, type Tab } from "./lib/state.svelte";
   import { checkForUpdates, installUpdate, updates } from "./lib/updates.svelte";
@@ -102,6 +103,10 @@
         pollingHz={device?.pollingHz ?? app.store.settings.pollingHz}
         battery={device?.battery ?? null}
       />
+
+      {#if device?.factoryReset}
+        <ResetNotice />
+      {/if}
 
       {#if updates.available}
         <p class="notice">

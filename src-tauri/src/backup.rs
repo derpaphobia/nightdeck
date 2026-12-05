@@ -37,6 +37,9 @@ pub struct BackupInfo {
     pub made: String,
     pub files: usize,
     pub firmware: Option<String>,
+    /// It has a profile list. One taken of a mouse that had reset itself
+    /// (2026-12-01) holds only an empty `6eee` and can't be restored.
+    pub restorable: bool,
 }
 
 impl MouseBackup {
@@ -56,7 +59,8 @@ impl MouseBackup {
     }
 
     fn info(&self, file: String) -> BackupInfo {
-        BackupInfo { file, made: self.made.clone(), files: self.files.len(), firmware: self.firmware.clone() }
+        let restorable = self.files.get("6eee").is_some_and(|list| !list.trim().is_empty());
+        BackupInfo { file, made: self.made.clone(), files: self.files.len(), firmware: self.firmware.clone(), restorable }
     }
 }
 
@@ -148,6 +152,17 @@ mod tests {
         fs::write(d.join("mouse-backup-broken.json"), "not json").unwrap();
         let made: Vec<String> = list(&d).into_iter().map(|b| b.made).collect();
         assert_eq!(made, vec!["2026-11-30 09:00:00Z", "2026-11-29 10:00:00Z"]);
+    }
+
+    #[test]
+    fn a_copy_of_a_reset_mouse_is_not_restorable() {
+        // mouse-backup-2026-12-01-121821.json: made of the reset mouse.
+        let d = dir("reset");
+        let good = save(&d, &MouseBackup::new("2026-11-30 21:21:57Z".into(), "Receiver".into(), None, &files())).unwrap();
+        let empty = BTreeMap::from([(0x6eee, vec![])]);
+        let reset = save(&d, &MouseBackup::new("2026-12-01 12:18:21Z".into(), "Cable".into(), None, &empty)).unwrap();
+        assert!(good.restorable);
+        assert!(!reset.restorable);
     }
 
     #[test]

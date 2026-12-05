@@ -143,6 +143,8 @@ export interface BackupInfo {
   made: string;
   files: number;
   firmware: string | null;
+  /** False for a copy of a mouse that had reset itself: it has no profile list. */
+  restorable: boolean;
 }
 
 export interface DeviceInfo {
@@ -159,6 +161,8 @@ export interface DeviceInfo {
   asleep: boolean;
   /** The polling rate right now (the receiver's, or the cable's). */
   pollingHz: number | null;
+  /** The mouse reset itself to factory settings; nothing is sent to it until a backup is restored. */
+  factoryReset: boolean;
 }
 
 export interface Snapshot {

@@ -48,6 +48,9 @@ pub struct DeviceInfo {
     pub polling_hz: Option<u32>,
     /// The receiver is there but the mouse is asleep or switched off.
     pub asleep: bool,
+    /// The mouse's profile list was empty: it reset itself to factory
+    /// settings, and Nightdeck sends it nothing until a backup is restored.
+    pub factory_reset: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -80,7 +83,9 @@ impl From<Result<(), DeviceError>> for SendStatus {
 }
 
 pub trait Backend: Send {
-    fn info(&mut self) -> DeviceInfo;
+    /// With `ask_mouse` false (no Nightdeck window open) the mouse itself
+    /// isn't asked anything new: the battery is the last reading.
+    fn info(&mut self, ask_mouse: bool) -> DeviceInfo;
     /// Cheap: no USB traffic.
     fn connection(&self) -> Connection;
     fn apply_performance(&mut self, p: &Performance) -> Result<(), DeviceError>;
@@ -116,6 +121,10 @@ pub trait Backend: Send {
     /// The last commands sent to the device, one line each, for the log.
     fn recent_commands(&self) -> Vec<String> {
         Vec::new()
+    }
+    /// The last look at the mouse found it reset to factory settings.
+    fn looks_reset(&self) -> bool {
+        false
     }
     /// The DPI stage the mouse is on (its DPI buttons change it), 0-based.
     fn dpi_stage(&mut self) -> Option<usize> {

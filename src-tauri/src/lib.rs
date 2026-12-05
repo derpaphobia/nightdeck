@@ -11,7 +11,10 @@ mod remote_keys;
 
 use std::{
     path::PathBuf,
-    sync::Arc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
     time::{Duration, Instant},
 };
 
@@ -66,7 +69,8 @@ struct ApplyReport {
     buttons: SendStatus,
 }
 
-fn apply_profile(state: &AppState, p: &Profile) -> ApplyReport {
+fn apply_profile(app: &AppHandle, p: &Profile) -> ApplyReport {
+    let state = app.state::<AppState>();
     if state.hold.lock().defer(Instant::now()) {
         // Right after a polling change: the device watcher sends the active
         // profile when the mouse has settled.
@@ -76,7 +80,7 @@ fn apply_profile(state: &AppState, p: &Profile) -> ApplyReport {
     }
     let [performance, lighting, buttons] = with_reconnect(
         || state.device.lock().apply_profile(p),
-        || reopen_device(state),
+        || reopen_device(&state),
     );
     let mut failed = false;
     for (what, r) in [("performance", &performance), ("lighting", &lighting), ("buttons", &buttons)] {
@@ -92,7 +96,40 @@ fn apply_profile(state: &AppState, p: &Profile) -> ApplyReport {
     if failed {
         log_recent(&**state.device.lock(), "the failed save");
     }
+    let reset = state.device.lock().looks_reset();
+    if reset && !RESET_WARNED.swap(true, Ordering::Relaxed) {
+        warn_reset(app);
+    } else if !reset && !failed {
+        RESET_WARNED.store(false, Ordering::Relaxed);
+    }
     ApplyReport { performance: performance.into(), lighting: lighting.into(), buttons: buttons.into() }
+}
+
+/// Whether the user was told the mouse reset itself. Once per reset.
+static RESET_WARNED: AtomicBool = AtomicBool::new(false);
+
+/// The mouse reset itself to factory settings (docs/PROTOCOL.md). Its Stream
+/// Deck button types Ctrl+Alt+F12 again, which locks the keyboard in League,
+/// and Nightdeck won't write to it until a backup is restored.
+fn warn_reset(app: &AppHandle) {
+    nlog!("device: the mouse looks reset to factory settings, told the user");
+    notify(
+        app,
+        "Your mouse reset itself to factory settings. Its Stream Deck button types Ctrl+Alt+F12 again, \
+         which locks the keyboard in League until pressed again. Open Nightdeck to restore a backup.",
+    );
+    let info = app.state::<AppState>().device.lock().info(false);
+    let _ = app.emit("device-changed", &info);
+}
+
+/// True while the main window is in front or the deck is open. Only then
+/// does Nightdeck ask the mouse for its DPI stage and battery: in a game it
+/// sends the mouse nothing unless the profile changes. The main window can
+/// sit open behind a fullscreen game, so it has to have focus.
+fn windows_open(app: &AppHandle) -> bool {
+    let main = app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false));
+    let deck = app.get_webview_window("deck").is_some_and(|w| w.is_visible().unwrap_or(false));
+    main || deck
 }
 
 /// Writes the device's last commands to the log, oldest first:
@@ -196,19 +233,19 @@ fn save(state: &AppState, store: &Store) -> Res<()> {
 // ---------- Commands: profiles & device ----------
 
 #[tauri::command(async)]
-fn get_snapshot(state: State<AppState>) -> Snapshot {
+fn get_snapshot(app: AppHandle, state: State<AppState>) -> Snapshot {
     // Never hold the store while waiting for the device: change_polling holds
     // the device for seconds and then needs the store.
     let store = state.store.lock().clone();
     Snapshot {
         store,
-        device: state.device.lock().info(),
+        device: state.device.lock().info(windows_open(&app)),
         config_path: state.store_path.to_string_lossy().into_owned(),
     }
 }
 
 #[tauri::command(async)]
-fn save_profile(state: State<AppState>, profile: Profile) -> Res<ApplyReport> {
+fn save_profile(app: AppHandle, state: State<AppState>, profile: Profile) -> Res<ApplyReport> {
     let mut store = state.store.lock();
     let Some(slot) = store.profiles.iter_mut().find(|p| p.id == profile.id) else {
         return Err(format!("No profile with id {}", profile.id));
@@ -218,7 +255,7 @@ fn save_profile(state: State<AppState>, profile: Profile) -> Res<ApplyReport> {
     let is_active = store.active_profile == profile.id;
     drop(store);
     Ok(if is_active {
-        apply_profile(&state, &profile)
+        apply_profile(&app, &profile)
     } else {
         ApplyReport { performance: SendStatus::Sent, lighting: SendStatus::Sent, buttons: SendStatus::Sent }
     })
@@ -259,6 +296,9 @@ fn delete_profile(state: State<AppState>, id: String) -> Res<()> {
 
 fn activate(app: &AppHandle, id: &str) -> Res<ApplyReport> {
     let state = app.state::<AppState>();
+    // The profile being left keeps the DPI stage picked with the mouse's
+    // buttons: it isn't followed while no window is open.
+    follow_dpi_stage(app, false);
     let mut store = state.store.lock();
     let profile = store
         .profiles
@@ -272,7 +312,7 @@ fn activate(app: &AppHandle, id: &str) -> Res<ApplyReport> {
     nlog!("profile: {}", profile.name);
     // Show the switch at once; sending to the mouse takes about a second.
     let _ = app.emit("profile-changed", id);
-    Ok(apply_profile(&state, &profile))
+    Ok(apply_profile(app, &profile))
 }
 
 #[tauri::command(async)]
@@ -384,7 +424,7 @@ fn make_backup(state: &AppState) -> Res<backup::BackupInfo> {
     if conn == Connection::Simulated {
         return Err("No mouse is connected.".into());
     }
-    let firmware = dev.info().firmware;
+    let firmware = dev.info(true).firmware;
     let files = dev.backup().map_err(|e| format!("Couldn't read the mouse's settings: {e}"))?;
     drop(dev);
     let b = backup::MouseBackup::new(log::now(), format!("{conn:?}"), firmware, &files);
@@ -397,7 +437,7 @@ fn make_backup(state: &AppState) -> Res<backup::BackupInfo> {
 /// before Nightdeck writes anything to it.
 fn ensure_backup(state: &AppState) {
     let latest = backup::list(&backup_dir(state)).into_iter().next();
-    let firmware = state.device.lock().info().firmware;
+    let firmware = state.device.lock().info(true).firmware;
     let changed = match (&latest, &firmware) {
         (None, _) => true,
         // Backups made before firmware was recorded don't count as a change.
@@ -428,7 +468,12 @@ fn back_up_mouse(state: State<AppState>) -> Res<backup::BackupInfo> {
 #[tauri::command(async)]
 fn restore_mouse(app: AppHandle, state: State<AppState>, file: String) -> Res<usize> {
     let files = backup::load(&backup_dir(&state), &file)?.files()?;
-    make_backup(&state)?;
+    // A reset mouse has nothing worth keeping, and can't be copied.
+    if let Err(e) = make_backup(&state) {
+        if !state.device.lock().looks_reset() {
+            return Err(e);
+        }
+    }
     let written = state.device.lock().restore(&files).map_err(err)?;
     nlog!("restore: {written} files from {file}");
     let mut profile = state.store.lock().active().clone();
@@ -441,13 +486,18 @@ fn restore_mouse(app: AppHandle, state: State<AppState>, file: String) -> Res<us
         drop(store);
         let _ = app.emit("store-changed", ());
     }
+    let info = state.device.lock().info(true);
+    if !info.factory_reset {
+        RESET_WARNED.store(false, Ordering::Relaxed);
+    }
+    let _ = app.emit("device-changed", &info);
     Ok(written)
 }
 
 /// What the device watcher found. Called by the UI every few seconds.
 #[tauri::command(async)]
-fn refresh_device(state: State<AppState>) -> DeviceInfo {
-    state.device.lock().info()
+fn refresh_device(app: AppHandle, state: State<AppState>) -> DeviceInfo {
+    state.device.lock().info(windows_open(&app))
 }
 
 /// How the mouse should be reached, from what's plugged in: the cable wins,
@@ -489,7 +539,7 @@ fn spawn_device_watcher(app: AppHandle) {
                     drop(dev);
                     nlog!("device: mouse settled after the polling change, sending the profile");
                     let profile = state.store.lock().active().clone();
-                    apply_profile(&state, &profile);
+                    apply_profile(&app, &profile);
                     let _ = app.emit("store-changed", ());
                 } else {
                     state.hold.lock().retry();
@@ -508,13 +558,13 @@ fn spawn_device_watcher(app: AppHandle) {
                     if !now_present {
                         log_recent(&**dev, "the mouse went away");
                     }
-                    let info = dev.info();
+                    let info = dev.info(windows_open(&app));
                     drop(dev);
                     let _ = app.emit("device-changed", &info);
                     if now_present {
                         // Whatever was saved while it slept goes out now.
                         let profile = state.store.lock().active().clone();
-                        apply_profile(&state, &profile);
+                        apply_profile(&app, &profile);
                     }
                     continue;
                 }
@@ -544,7 +594,7 @@ fn spawn_device_watcher(app: AppHandle) {
             }
             nlog!("device: {current:?} -> {now:?}");
             *dev = found;
-            let info = dev.info();
+            let info = dev.info(windows_open(&app));
             drop(dev);
             let _ = app.emit("device-changed", &info);
             if now != Connection::Simulated && current == Connection::Simulated {
@@ -555,40 +605,54 @@ fn spawn_device_watcher(app: AppHandle) {
                 // Anything that didn't reach the mouse goes out now; unchanged
                 // files aren't written again.
                 let profile = state.store.lock().active().clone();
-                apply_profile(&state, &profile);
+                apply_profile(&app, &profile);
                 let _ = app.emit("store-changed", ());
             }
         }
     });
 }
 
-/// How often Nightdeck asks the mouse which DPI stage it's on, to follow
-/// the mouse's own DPI buttons. Reading doesn't touch the mouse's memory.
+/// How often Nightdeck asks the mouse which DPI stage it's on while a
+/// window is open, to follow the mouse's own DPI buttons. With no window
+/// open it's read only before a profile switch (see `activate`).
 const DPI_STAGE_CHECK: Duration = Duration::from_secs(1);
 
 fn spawn_dpi_stage_follower(app: AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(DPI_STAGE_CHECK);
-        let state = app.state::<AppState>();
-        // Settling after a polling change: leave the mouse alone.
-        if state.hold.lock().held(Instant::now()) {
-            continue;
-        }
-        // Busy saving or reconnecting: try again next time.
-        let Some(mut dev) = state.device.try_lock() else { continue };
-        if dev.connection() == Connection::Simulated {
-            continue;
-        }
-        let stage = dev.dpi_stage();
-        drop(dev);
-        let Some(stage) = stage else { continue };
-        let mut store = state.store.lock();
-        if store.sync_dpi_stage(stage) {
-            let _ = save(&state, &store);
-            drop(store);
-            let _ = app.emit("store-changed", ());
+        if windows_open(&app) {
+            // Busy saving or reconnecting: try again next time.
+            follow_dpi_stage(&app, true);
         }
     });
+}
+
+/// Copies the mouse's DPI stage into the active profile. With `skip_if_busy`
+/// it gives up instead of waiting for a save in progress.
+fn follow_dpi_stage(app: &AppHandle, skip_if_busy: bool) {
+    let state = app.state::<AppState>();
+    // Settling after a polling change: leave the mouse alone.
+    if state.hold.lock().held(Instant::now()) {
+        return;
+    }
+    let mut dev = if skip_if_busy {
+        let Some(dev) = state.device.try_lock() else { return };
+        dev
+    } else {
+        state.device.lock()
+    };
+    if dev.connection() == Connection::Simulated || dev.looks_reset() {
+        return;
+    }
+    let stage = dev.dpi_stage();
+    drop(dev);
+    let Some(stage) = stage else { return };
+    let mut store = state.store.lock();
+    if store.sync_dpi_stage(stage) {
+        let _ = save(&state, &store);
+        drop(store);
+        let _ = app.emit("store-changed", ());
+    }
 }
 
 // ---------- Polling rate ----------
@@ -687,7 +751,7 @@ fn change_polling(app: &AppHandle, hz: u32, game: Option<&str>) -> Outcome {
     *dev = found.unwrap_or_else(|| device::detect(&state.api.lock(), force_mock));
     let after = dev.polling();
     nlog!("polling: back: {ok}, now {:?} on {:?}", after, dev.connection());
-    let info = dev.info();
+    let info = dev.info(windows_open(app));
     drop(dev);
     let _ = app.emit("device-changed", &info);
     if !ok {
@@ -1126,7 +1190,7 @@ pub fn run() {
                         ensure_backup(&state);
                         import_from_mouse(&h);
                         let active = state.store.lock().active().clone();
-                        apply_profile(&state, &active);
+                        apply_profile(&h, &active);
                     }
                     let _ = h.emit("store-changed", ());
                 });
