@@ -24,7 +24,7 @@ use serde::Serialize;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle, Emitter, Manager, PhysicalPosition, State, WindowEvent,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
@@ -910,7 +910,16 @@ fn toggle_deck(app: &AppHandle) {
     let placed = (|| {
         let cursor = app.cursor_position().ok()?;
         let monitor = app.monitor_from_point(cursor.x, cursor.y).ok()??;
-        let size = win.outer_size().ok()?;
+        // Size it for this monitor's scaling every time. A game that changes
+        // the display mode (or a monitor with other scaling) can leave the
+        // window at its old pixel size while the page is drawn at the new
+        // scale, which squeezes the deck into a corner of itself.
+        let scale = monitor.scale_factor();
+        let size = PhysicalSize::new(
+            (DECK_SIZE.0 * scale).round() as u32,
+            (DECK_SIZE.1 * scale).round() as u32,
+        );
+        let _ = win.set_size(size);
         let (mp, ms) = (monitor.position(), monitor.size());
         let (x, y) = deck_origin(
             (cursor.x as i32, cursor.y as i32),
@@ -926,6 +935,9 @@ fn toggle_deck(app: &AppHandle) {
     deck_focus::show(&win);
     deck_keys(app, true);
 }
+
+/// The deck window's size in logical pixels; tauri.conf.json has the same.
+const DECK_SIZE: (f64, f64) = (560.0, 370.0);
 
 /// Top-left corner for the deck: centred on the cursor, but kept inside the
 /// monitor (x, y, width, height). All in physical pixels.

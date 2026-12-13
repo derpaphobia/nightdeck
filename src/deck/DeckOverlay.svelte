@@ -37,6 +37,16 @@
   // much, so the keys keep their size.
   const BASE = { width: 560, height: 370 };
   let height = BASE.height;
+
+  // If the window still ends up narrower than that in page pixels, as when a
+  // game changes the display scaling, shrink the whole deck evenly instead of
+  // squeezing its layout.
+  function fitZoom() {
+    const z = Math.min(1, window.innerWidth / BASE.width);
+    document.documentElement.style.setProperty("zoom", z < 0.98 ? String(z) : "");
+  }
+  fitZoom();
+  window.addEventListener("resize", fitZoom);
   async function fit() {
     if (!inTauri) return;
     const extra = pagesEl ? pagesEl.offsetHeight + 12 : 0;
@@ -56,7 +66,13 @@
   });
 
   load();
-  on("deck-opened", () => load());
+  on("deck-opened", () => {
+    // Nightdeck sizes the window for the monitor on every open (base size),
+    // so add the page tabs' rows again.
+    height = BASE.height;
+    requestAnimationFrame(fit);
+    load();
+  });
   on("profile-changed", () => load());
   // On Windows the deck never has focus; Nightdeck passes its keys on.
   on<string>("deck-key", (k) => handle(k));
