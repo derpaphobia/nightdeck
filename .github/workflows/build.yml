@@ -5,6 +5,11 @@ name: Build
 
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Make a v<version> release (the version in tauri.conf.json) instead of nightly"
+        type: boolean
+        default: false
   push:
     tags: ["v*"]
 
@@ -59,7 +64,9 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'nightly' }}
-          releaseName: Nightdeck ${{ github.ref_type == 'tag' && github.ref_name || 'nightly' }}
+          # A run by hand with "release" makes the tag itself from the app's version
+          # (tauri-action fills in __VERSION__), for when pushing a tag isn't possible.
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || (inputs.release && 'v__VERSION__') || 'nightly' }}
+          releaseName: Nightdeck ${{ github.ref_type == 'tag' && github.ref_name || (inputs.release && 'v__VERSION__') || 'nightly' }}
           releaseDraft: true
           releaseBody: ${{ steps.notes.outputs.body }}

@@ -2,6 +2,16 @@
 
 What changed in each version of Nightdeck, newest first. Each version's section becomes the text of its GitHub release.
 
+## 0.2.14
+
+0.2.9 to 0.2.13 were published without notes; what changed in them is here too.
+
+- **Fixed:** in a game, the deck could open squeezed into a small box with its labels cut off. It now sizes itself for the monitor's current scaling every time it opens, and if it still comes out too narrow it shrinks evenly instead of squeezing.
+- **Quiet in games:** Nightdeck no longer asks the mouse anything while you play. The DPI stage and battery are only read while Nightdeck's window or the deck is open (and the DPI stage once before a profile switch).
+- **Safer polling changes:** after a polling change Nightdeck waits until the mouse is back and answering, then sends nothing for 30 seconds, and reads the rate back if the receiver drops off before it answers. A save sent too early could make the mouse reset itself to factory settings.
+- **Factory reset warning:** if the mouse comes back reset, Nightdeck says so (with a notification) and offers to restore a backup, without writing anything to it.
+- **Better log:** when the mouse drops out or a save fails, the log gets the last 60 commands with their answers.
+
 ## 0.2.8
 
 0.2.7 was built but never published; everything from it is here.
